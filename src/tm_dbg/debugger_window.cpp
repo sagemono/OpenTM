@@ -97,6 +97,12 @@ void debugger_window::build_ui() {
         view_menu->addAction(tr("Reset Layout"), this, [this] { reset_layout(); });
     });
 
+    // apart from the state, which changes all the time and would hide it
+    server_warning_ = new QLabel(this);
+    server_warning_->setStyleSheet(QStringLiteral("color: #b45309; font-weight: bold;"));
+    server_warning_->hide();
+    statusBar()->addWidget(server_warning_);
+
     state_ = new QLabel(tr("not attached"), this);
     statusBar()->addPermanentWidget(state_);
 
@@ -379,6 +385,12 @@ void debugger_window::wire_session() {
     d->set_supported(s->supports_debugger(), tr("this session cannot reach a debug agent"));
 
     connect(s, &session_api::log_message, this, &debugger_window::append_log);
+    server_warning_->hide();
+    connect(s, &session_api::server_build_differs, this, [this](const QString& server, const QString& own) {
+        server_warning_->setText(tr("Session server is another build - quit the OpenTM tray and start again"));
+        server_warning_->setToolTip(tr("Server: %1\nThis debugger: %2").arg(server, own));
+        server_warning_->show();
+    });
     connect(s, &session_api::error, this, [this](const QString& m) {
         if (m.contains(QLatin1String("unknown method 'debug."))) {
             if (!warned_stale_) {
@@ -389,7 +401,7 @@ void debugger_window::wire_session() {
             return;
         }
         append_log(QStringLiteral("!! ") + m);
-        if (m.startsWith(QLatin1String("target.open:"))) set_state(tr("could not open the target"));
+        if (m.startsWith(QLatin1String("target.open:"))) set_state(tr("could not open the target: %1").arg(m.section(QLatin1Char(':'), 1).trimmed()));
     });
 
     connect(d, &debugger_panel::memory_requested,           s, &session_api::debug_read_memory);

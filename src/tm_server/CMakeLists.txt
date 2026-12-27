@@ -17,4 +17,5 @@ target_link_libraries(opentm_server
         Qt6::Network
 )
 
+opentm_use_build_info(opentm_server)
 opentm_target_speedup(opentm_server NETWORK)

@@ -127,6 +127,7 @@ Call `server.methods` for the live list - each entry reports whether it mutates,
 | method | notes |
 |---|---|
 | `server.methods` | introspection |
+| `server.version` | build time, commit and path of the server; a client compares the commit with its own to spot a server left from another build |
 | `server.status` | target count, client count, mutation permission |
 | `server.own` | claim ownership; with `--exit-with-owner` the server quits when this client disconnects |
 | `target.open` | `host`, `[target\|name]`, `[port]`, `[type]`, `[serve_dir]` |

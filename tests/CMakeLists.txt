@@ -15,6 +15,7 @@ add_executable(tm_core_tests
     test_load_options_codec.cpp
     test_target_record_codec.cpp
     test_target_address.cpp
+    test_server_version.cpp
     test_wol.cpp
     test_cp_client.cpp
     test_dcmp_codec.cpp

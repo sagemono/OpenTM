@@ -27,6 +27,7 @@ add_library(tm_session STATIC
     session_factory.h
     target_record.h
     target_address.h
+    server_version.h
     load_options.h
     load_options_codec.cpp
     load_options_codec.h
@@ -45,4 +46,5 @@ target_link_libraries(tm_session
         Qt6::Network
 )
 
+opentm_use_build_info(tm_session)
 opentm_target_speedup(tm_session NETWORK)

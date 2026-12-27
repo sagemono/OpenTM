@@ -62,6 +62,7 @@ private:
 
     debugger_panel*  panel_    = nullptr;
     QLabel*          state_    = nullptr;
+    QLabel*          server_warning_ = nullptr;
     QComboBox*       target_box_  = nullptr;
     QComboBox*       type_box_    = nullptr;
     QPushButton*     attach_btn_  = nullptr;

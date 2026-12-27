@@ -1,7 +1,10 @@
 #include "remote_session.h"
 
 #include "load_options_codec.h"
+#include "server_version.h"
 #include "target_record_codec.h"
+
+#include <build_info.h>
 
 #include <tm_core/target_type.h>
 
@@ -200,9 +203,32 @@ void remote_session::send(const QString& method, QJsonObject params) {
     });
 }
 
+void remote_session::check_server_build() {
+    if (server_checked_) return;
+    server_checked_ = true;
+    rpc_.call(QStringLiteral("server.version"), {},
+              [this](bool ok, const QJsonObject& v, const QString&) {
+        if (!ok) {
+            emit log_message(QStringLiteral("    !! this session server is older than this client. It will not share a console between apps. Restart it with 'opentm_dbg --restart-server', or quit the OpenTM tray."));
+            return;
+        }
+        emit log_message(QStringLiteral("    -- session server built %1%2").arg(v.value("build").toString(), v.value("debugger").toBool() ? QString() : QStringLiteral(" (no debugger support)")));
+
+        const auto own   = QStringLiteral(OPENTM_GIT_HASH);
+        const auto other = other_server_build(v, own);
+        if (other.isEmpty()) return;
+        const auto program = v.value("program").toString();
+        emit log_message(QStringLiteral("    !! the session server is another build (%1) than this program (%2), so fixes may be missing. "
+                                        "Quit the OpenTM tray, or end the opentm_tray process if it shows no icon, and start this program again.%3")
+                             .arg(other, own, program.isEmpty() ? QString() : QStringLiteral(" The server is %1").arg(program)));
+        emit server_build_differs(other, own);
+    });
+}
+
 void remote_session::set_target(const target_record& r) {
     record_ = r;
     handle_ = r.id.isEmpty() ? (r.name.isEmpty() ? QStringLiteral("%1:%2").arg(r.host).arg(r.port) : r.name) : r.id;
+    check_server_build();   // first, so the reason is on record if the server refuses the target
     // the whole record goes over: the server drives resets, WoL and file
     // serving from its own copy, so a partial one silently loses those settings
     const auto open = ++open_id_;
@@ -222,16 +248,6 @@ void remote_session::set_target(const target_record& r) {
             emit error(QStringLiteral("target.open: %1").arg(err));
             return;
         }
-        //multiinstancing betwen debugger
-        rpc_.call(QStringLiteral("server.version"), {},
-                  [this](bool vok, const QJsonObject& v, const QString&) {
-            if (!vok) {
-                emit log_message(QStringLiteral("    !! this session server is older than this client. It will not share a console between apps. Restart it with 'opentm_dbg --restart-server', or quit the OpenTM tray."));
-                return;
-            }
-            emit log_message(QStringLiteral("    -- session server built %1%2").arg(v.value("build").toString(), v.value("debugger").toBool() ? QString() : QStringLiteral(" (no debugger support)")));
-        });
-
         const auto given = reply.value("target").toString();
         if (!given.isEmpty() && given != handle_) {
             emit log_message(QStringLiteral("    -- attached to session '%1'").arg(given));

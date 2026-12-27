@@ -104,6 +104,8 @@ signals:
     void debug_agent_ready();
     void boot_mode_changed(QString name);
     void error(QString message);
+    // the session server is another build than this program, so it may lack fixes or behave differently
+    void server_build_differs(QString server_build, QString own_build);
     // a protocol the kit refused to register on this connection, usually
     // because another target manager still owns it
     void protocol_rejected(quint32 proto, QString name, quint8 status);

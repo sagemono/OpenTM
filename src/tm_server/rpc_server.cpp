@@ -1,5 +1,7 @@
 #include "rpc_server.h"
 
+#include <build_info.h>
+
 #include <tm_session/load_options_codec.h>
 #include <tm_session/target_record_codec.h>
 
@@ -416,6 +418,8 @@ void rpc_server::register_methods() {
         [](managed*, const QJsonObject&, QString&) {
             return QJsonObject{
                 {"build", QStringLiteral(__DATE__ " " __TIME__)},
+                {"commit", QStringLiteral(OPENTM_GIT_HASH)},
+                {"program", QCoreApplication::applicationFilePath()},
                 {"debugger", true},
             };
         });

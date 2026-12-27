@@ -90,6 +90,7 @@ signals:
 private:
     void wire_events();
     void refresh_status();
+    void check_server_build();
     void adopt_state(const QJsonObject& r);
     void send(const QString& method, QJsonObject params = {});
     void on_event(const QString& target, const QString& name, const QJsonObject& params);
@@ -97,6 +98,7 @@ private:
     rpc_client    rpc_;
     target_record record_;
     QString       handle_;   // server-side session key, stable across renames
+    bool     server_checked_ = false;
     quint64  open_id_ = 0;
     bool     opening_ = false;              // target.open is on its way
     bool     connect_after_open_ = false;
