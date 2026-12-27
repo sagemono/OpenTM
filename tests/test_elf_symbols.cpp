@@ -21,7 +21,7 @@ struct fake_elf {
         }
     }
 
-    std::vector<std::byte> build(const std::vector<elf_symbol>& syms) {
+    std::vector<std::byte> build(const std::vector<elf_symbol>& syms, std::uint64_t opd_addr = 0, const std::vector<std::uint32_t>& opd = {}) {
         b.assign(0x40, 0);
         b[0] = 0x7f; b[1] = 'E'; b[2] = 'L'; b[3] = 'F';
         b[4] = 2;    // 64-bit
@@ -35,6 +35,9 @@ struct fake_elf {
             for (char c : s.name) strs.push_back(static_cast<std::uint8_t>(c));
             strs.push_back(0);
         }
+        const auto opd_name = strs.size();
+        for (char c : std::string(".opd")) strs.push_back(static_cast<std::uint8_t>(c));
+        strs.push_back(0);
 
         const std::size_t symtab_off = strtab_off + strs.size() + 8;
         b.resize(symtab_off + syms.size() * 24, 0);
@@ -48,8 +51,12 @@ struct fake_elf {
             put(o + 16, syms[i].size, 8);
         }
 
-        const std::size_t shoff = symtab_off + syms.size() * 24 + 16;
-        b.resize(shoff + 3 * 64, 0);
+        const std::size_t opd_off = symtab_off + syms.size() * 24;
+        for (std::size_t i = 0; i < opd.size(); ++i) put(opd_off + i * 4, opd[i], 4);
+
+        const int sections = opd.empty() ? 3 : 4;
+        const std::size_t shoff = opd_off + opd.size() * 4 + 16;
+        b.resize(shoff + static_cast<std::size_t>(sections) * 64, 0);
         auto section = [&](int idx, std::uint32_t type, std::size_t off, std::size_t size, std::uint32_t link, std::size_t entsize) {
             const auto o = shoff + static_cast<std::size_t>(idx) * 64;
             put(o + 4, type, 4);
@@ -61,10 +68,15 @@ struct fake_elf {
         section(0, 0, 0, 0, 0, 0);
         section(1, 2, symtab_off, syms.size() * 24, 2, 24);   // SHT_SYMTAB -> strtab
         section(2, 3, strtab_off, strs.size(), 0, 0);
+        if (!opd.empty()) {
+            section(3, 1, opd_off, opd.size() * 4, 0, 0);
+            put(shoff + 3 * 64, opd_name, 4);
+            put(shoff + 3 * 64 + 0x10, opd_addr, 8);
+        }
 
         put(0x28, shoff, 8);// e_shoff
         put(0x3a, 64, 2);   // e_shentsize
-        put(0x3c, 3, 2);// e_shnum
+        put(0x3c, static_cast<std::uint64_t>(sections), 2);// e_shnum
         put(0x3e, 2, 2);// e_shstrndx
 
         std::vector<std::byte> out;
@@ -142,5 +154,38 @@ TEST_CASE("images without symbols are rejected, not half-read", "[symbols]") {
         fake_elf f;
         CHECK_FALSE(table.parse(f.build({}), &err));
         CHECK(table.empty());
+    }
+}
+
+TEST_CASE("symbols that name a function descriptor are resolved to the code", "[symbols]") {
+    fake_elf f;
+    symbol_table table;
+    std::string err;
+
+    SECTION("64-bit descriptors, as GCC writes them") {
+        REQUIRE(table.parse(f.build({{0x40000, 0x7c, "leaf"}, {0x40018, 0x468, "main"}}, 0x40000,
+                                    {0, 0x12474, 0, 0x4ac00, 0, 0, 0, 0x12670, 0, 0x4ac00, 0, 0}), &err));
+        CHECK(*table.describe(0x12474) == "leaf");
+        CHECK(*table.describe(0x12690) == "main+0x20");
+        CHECK_FALSE(table.describe(0x40018).has_value());
+    }
+
+    SECTION("compact 32-bit descriptors") {
+        REQUIRE(table.parse(f.build({{0x40000, 0x7c, "leaf"}, {0x40008, 0x468, "main"}}, 0x40000,
+                                    {0x12474, 0x4ac00, 0x12670, 0x4ac00}), &err));
+        CHECK(*table.describe(0x12478) == "leaf+0x4");
+        CHECK(*table.describe(0x12670) == "main");
+    }
+
+    SECTION("symbols outside .opd keep their address, and one with a size wins") {
+        REQUIRE(table.parse(f.build({{0x12670, 0x468, ".main"}, {0x40000, 0, "main"}}, 0x40000, {0, 0x12670, 0, 0x4ac00, 0, 0}), &err));
+        CHECK(*table.describe(0x12674) == ".main+0x4");
+    }
+
+    SECTION("empty and cut-off descriptors are left out") {
+        REQUIRE(table.parse(f.build({{0x40000, 0x10, "none"}, {0x40008, 0x10, "good"}, {0x40010, 0x10, "cut"}}, 0x40000,
+                                    {0, 0, 0, 0x12474, 0x12670}), &err));
+        CHECK(table.size() == 1);
+        CHECK(*table.describe(0x12474) == "good");
     }
 }

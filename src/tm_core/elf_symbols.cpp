@@ -109,17 +109,20 @@ bool symbol_table::parse(std::span<const std::byte> image, std::string* error) {
         return false;
     }
 
-    struct section { std::uint32_t type; std::size_t off, size, entsize; std::uint32_t link; };
+    struct section { std::uint32_t name, type; std::uint64_t addr; std::size_t off, size, entsize; std::uint32_t link; };
     auto read_section = [&](std::uint16_t i) {
         const std::size_t o = shoff + std::size_t(i) * shentsize;
         section s{};
+        s.name = be32(d, o);
         s.type = be32(d, o + 4);
         if (is64) {
+            s.addr    = be64(d, o + 0x10);
             s.off     = static_cast<std::size_t>(be64(d, o + 0x18));
             s.size    = static_cast<std::size_t>(be64(d, o + 0x20));
             s.link    = be32(d, o + 0x28);
             s.entsize = static_cast<std::size_t>(be64(d, o + 0x38));
         } else {
+            s.addr    = be32(d, o + 0x0c);
             s.off     = be32(d, o + 0x10);
             s.size    = be32(d, o + 0x14);
             s.link    = be32(d, o + 0x18);
@@ -130,6 +133,27 @@ bool symbol_table::parse(std::span<const std::byte> image, std::string* error) {
 
     constexpr std::uint32_t sht_symtab = 2;
     constexpr std::uint8_t  stt_func   = 2;
+
+    // GCC's function symbols name a descriptor in .opd, and the descriptor holds the address of the code
+    section opd{};
+    if (const auto names_at = be16(d, is64 ? 0x3e : 0x32); names_at < shnum) {
+        const auto names = read_section(names_at);
+        for (std::uint16_t i = 0; i < shnum && names.off <= d.size() && names.size <= d.size() - names.off; ++i) {
+            const auto s = read_section(i);
+            if (s.name >= names.size || c_string(d, names.off + s.name, names.off + names.size) != ".opd") continue;
+            constexpr std::uint32_t sht_nobits = 8;
+            if (s.type != sht_nobits && s.off <= d.size() && s.size <= d.size() - s.off) opd = s;
+            break;
+        }
+    }
+    auto code_address = [&](std::uint64_t value) -> std::uint64_t {
+        if (value < opd.addr || value - opd.addr >= opd.size) return value;
+        const auto at = static_cast<std::size_t>(value - opd.addr);
+        if (opd.size - at < 8) return 0;
+        // 32-bit code address and TOC, or a 64-bit code address first
+        const auto high = be32(d, opd.off + at);
+        return high != 0 ? high : be32(d, opd.off + at + 4);
+    };
 
     for (std::uint16_t i = 0; i < shnum; ++i) {
         const auto sym = read_section(i);
@@ -158,7 +182,9 @@ bool symbol_table::parse(std::span<const std::byte> image, std::string* error) {
                 size     = be32(d, o + 8);
                 info     = std::to_integer<std::uint8_t>(d[o + 12]);
             }
-            if ((info & 0xf) != stt_func || value == 0) continue;
+            if ((info & 0xf) != stt_func) continue;
+            value = code_address(value);
+            if (value == 0) continue;
 
             auto name = c_string(d, str.off + name_off, str.off + str.size);
             if (name.empty()) continue;
@@ -171,7 +197,9 @@ bool symbol_table::parse(std::span<const std::byte> image, std::string* error) {
         return false;
     }
 
-    std::sort(functions_.begin(), functions_.end(), [](const elf_symbol& a, const elf_symbol& b) { return a.address < b.address; });
+    std::sort(functions_.begin(), functions_.end(), [](const elf_symbol& a, const elf_symbol& b) {
+        return a.address != b.address ? a.address < b.address : a.size < b.size;   // find() takes the last one, so one with a size
+    });
     return true;
 }
 
