@@ -143,8 +143,11 @@ void kernel_explorer_controller::pause_process(std::uint32_t pid) {
 
 void kernel_explorer_controller::terminate_process(std::uint32_t pid) {
     if (pid == 0) return;
-    send_dbgp(opentm::tm_core::dbgshl::cmd::terminate_game_process, pid, {});
-    emit log_message(QStringLiteral("    <- KE: TERMINATE_GAME_PROCESS pid=0x%1").arg(pid, 8, 16, QChar('0')));
+    // a DEX console never answered TERMINATE_GAME_PROCESS for a program loaded for debugging,
+    // and its debug agent took no more requests until a restart
+    const bool dex = session_ && session_->is_cfw_dex();
+    send_dbgp(dex ? opentm::tm_core::dbgshl::cmd::kill_process : opentm::tm_core::dbgshl::cmd::terminate_game_process, pid, {});
+    emit log_message(QStringLiteral("    <- KE: %1 pid=0x%2").arg(dex ? QStringLiteral("KILL_PROCESS") : QStringLiteral("TERMINATE_GAME_PROCESS")).arg(pid, 8, 16, QChar('0')));
 }
 
 void kernel_explorer_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
