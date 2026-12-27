@@ -4,7 +4,7 @@
 //   +0x00 u32  cmd              high bit set on replies
 //   +0x04 u32  seq              replies echo the requests seq
 //   +0x08 u32  body_length      NOT counting the 1 byte frame trailer
-//   +0x0c u32  status_or_flags  0 on requests, lv2 status on replies
+//   +0x0c u32  status_or_flags  0 on requests; the process id on replies, see parse_file_op_status
 //   +0x10 ...  body
 //
 // per op body header, the next 8 bytes:
@@ -146,6 +146,16 @@ struct dfmp_decode_result {
 };
 
 std::size_t encode_dfmp(const dfmp_frame& frame, std::vector<std::byte>& out);
+
+// Status of a delete / mkdir / rename / chmod / utime reply, 0 when it worked.
+// Takes the whole reply. The result word at +0x10 stays 0 when the operation
+// itself fails; the error follows the echoed sub-op:
+//   +0x10 u32  result
+//   +0x14 u32  sub-op + 1
+//   +0x18 u32  zero
+//   +0x1c u32  error category, 0 = success
+//   +0x20 u32  lv2 error, 0 = success
+std::uint32_t parse_file_op_status(std::span<const std::byte> reply) noexcept;
 
 
 dfmp_decode_result decode_dfmp(std::span<const std::byte> buffer) noexcept;
