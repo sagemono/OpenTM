@@ -161,6 +161,14 @@ load_executable_dialog::load_executable_dialog(const QString& default_app_home, 
     restore_state();
 }
 
+void load_executable_dialog::force_debugging() {
+    setWindowTitle(tr("Load and Debug Executable"));
+    enable_debug_check_->setChecked(true);
+    enable_debug_check_->setEnabled(false);
+    disable_ppu_check_->setChecked(false);
+    disable_ppu_check_->setEnabled(false);
+}
+
 void load_executable_dialog::done(int result) {
     save_state();
     QDialog::done(result);

@@ -49,6 +49,7 @@ public:
     void append_log_line(const QString& line);
     bool load_symbols(const QString& path, QString* error = nullptr);
     bool has_symbols() const { return !symbols_.empty(); }
+    void clear_symbols();
 
     void set_supported(bool on, const QString& why = {});
 

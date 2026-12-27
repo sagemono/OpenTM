@@ -447,6 +447,14 @@ QString debugger_panel::symbol_for(quint64 address) const {
     return named ? QString::fromStdString(*named) : QString();
 }
 
+void debugger_panel::clear_symbols() {
+    symbols_ = {};
+    lines_   = {};
+    refresh_breakpoints();
+    redraw_disassembly();
+    refresh_actions();
+}
+
 bool debugger_panel::load_symbols(const QString& path, QString* error) {
     std::string err;
     if (!symbols_.load(path.toStdString(), &err)) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <tm_session/load_options.h>
 #include <tm_session/session_api.h>
 #include <tm_session/session_factory.h>
 #include <tm_session/target_record.h>
@@ -30,12 +31,23 @@ public:
     ~debugger_window() override;
 
     void attach();
+    // let the process run on and give the console free
+    void detach();
+    void load_program();
     // resume the process rather than leaving it stopped behind 
     void closeEvent(QCloseEvent* e) override;
     // ask the session server which consoles it already has open
     void discover_targets();
 
 private:
+    struct program_to_load {
+        QString      path;
+        QString      serve_dir;   // empty = leave as it is
+        bool         on_console = false;
+        load_options options;
+    };
+    enum class detach_step { none, asking, releasing, disconnecting };
+
     void build_ui();
     void build_panes();
     void save_layout();
@@ -46,6 +58,13 @@ private:
     void select_type(opentm::tm_core::target_type type);
     void follow_target_choice(int row);
     void wire_session();
+    void drop_session();
+    void refresh_buttons();
+    void begin_detach(bool disconnect_console);
+    void finish_release();
+    void finish_detach();
+    void start_load(const program_to_load& program);
+    void load_symbols_beside(const QString& host_path);
     void ask_for_process_list();
     void try_symbols_for(const QString& kit_path);
     void append_log(const QString& line);
@@ -57,6 +76,9 @@ private:
     bool             ready_        = false;
     bool             asked_for_processes_ = false;
     std::uint32_t    pid_          = 0;
+    detach_step      detach_       = detach_step::none;
+    bool             detach_disconnects_ = true;
+    std::optional<program_to_load> pending_load_;   // until the running process has ended
     QString          self_path_;
     bool             warned_stale_ = false;
 
@@ -66,6 +88,8 @@ private:
     QComboBox*       target_box_  = nullptr;
     QComboBox*       type_box_    = nullptr;
     QPushButton*     attach_btn_  = nullptr;
+    QPushButton*     detach_btn_  = nullptr;
+    QPushButton*     load_btn_    = nullptr;
     QHash<QString, QDockWidget*> docks_;
 };
 

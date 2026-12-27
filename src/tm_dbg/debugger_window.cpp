@@ -2,7 +2,9 @@
 
 #include "debugger_panel.h"
 
+#include <tm_session/load_reply.h>
 #include <tm_session/target_address.h>
+#include <tm_ui/load_executable_dialog.h>
 
 #include <tm_core/target_type.h>
 
@@ -21,6 +23,9 @@
 #include <tm_session/rpc_client.h>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
+#include <QPointer>
+#include <QTimer>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
@@ -29,6 +34,9 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
+
+#include <algorithm>
+#include <utility>
 
 namespace opentm::tm_ui {
 
@@ -69,6 +77,16 @@ void debugger_window::build_ui() {
     attach_btn_ = new QPushButton(tr("Attach"), this);
     bar->addWidget(attach_btn_);
 
+    detach_btn_ = new QPushButton(tr("Detach"), this);
+    detach_btn_->setToolTip(tr("Remove the breakpoints, let the program run on and disconnect from the console, so another tool can use it"));
+    bar->addWidget(detach_btn_);
+    connect(detach_btn_, &QPushButton::clicked, this, &debugger_window::detach);
+
+    load_btn_ = new QPushButton(tr("Load..."), this);
+    load_btn_->setToolTip(tr("Start a program for debugging. It stops before its first instruction."));
+    bar->addWidget(load_btn_);
+    connect(load_btn_, &QPushButton::clicked, this, &debugger_window::load_program);
+
     auto* symbols_btn = new QPushButton(tr("Symbols..."), this);
     symbols_btn->setToolTip(tr("Load function names from the .elf or the .self it was built into"));
     bar->addWidget(symbols_btn);
@@ -107,6 +125,14 @@ void debugger_window::build_ui() {
     statusBar()->addPermanentWidget(state_);
 
     connect(panel_, &debugger_panel::log_message, this, &debugger_window::append_log);
+    refresh_buttons();
+}
+
+void debugger_window::refresh_buttons() {
+    const bool idle = detach_ == detach_step::none;
+    attach_btn_->setEnabled(idle);
+    detach_btn_->setEnabled(idle && session_);
+    load_btn_->setEnabled(idle && session_ && ready_ && !pending_load_);
 }
 
 void debugger_window::closeEvent(QCloseEvent* e) {
@@ -237,6 +263,8 @@ std::optional<target_record> debugger_window::selected_target() const {
         if (data.value(QStringLiteral("type")).toString().toStdString() == opentm::tm_core::target_type_string(type)) {
             r.id   = data.value(QStringLiteral("handle")).toString();
             r.name = data.value(QStringLiteral("name")).toString();
+            // attaching sends the whole record, which would reset the directory another program chose
+            if (r.id != target_.id || r.file_server_dir.isEmpty()) r.file_server_dir = data.value(QStringLiteral("serve_dir")).toString();
             return r;
         }
         // open on the server as the other type: that session can never work, so ask for a new one
@@ -250,6 +278,7 @@ std::optional<target_record> debugger_window::selected_target() const {
     // with the port in it, so it cannot collide with a session for the same console on another port
     r.name = format_target_address(r.host, r.port);
     r.id   = r.name;
+    if (r.host != target_.host) r.file_server_dir.clear();   // chosen for another console
     return r;
 }
 
@@ -288,6 +317,7 @@ void debugger_window::discover_targets() {
                 {QStringLiteral("host"),   host},
                 {QStringLiteral("port"),   port},
                 {QStringLiteral("type"),   o.value(QStringLiteral("type")).toString()},
+                {QStringLiteral("serve_dir"), o.value(QStringLiteral("serve_dir")).toString()},
                 {QStringLiteral("text"),   label},
             };
             target_box_->addItem(label, data);
@@ -315,17 +345,7 @@ void debugger_window::discover_targets() {
     });
 }
 
-void debugger_window::attach() {
-    const auto chosen = selected_target();
-    if (!chosen) {
-        append_log(target_box_->currentText().trimmed().isEmpty()
-                       ? tr("!! no target given")
-                       : tr("!! '%1' is not a host or host:port").arg(target_box_->currentText()));
-        return;
-    }
-    target_ = *chosen;
-    const auto host = format_target_address(target_.host, target_.port);
-
+void debugger_window::drop_session() {
     if (session_) {
         session_->disconnect(this);
         session_->disconnect(panel_);
@@ -336,7 +356,25 @@ void debugger_window::attach() {
     ready_ = false;
     asked_for_processes_ = false;
     pid_ = 0;
+    detach_ = detach_step::none;
+    pending_load_.reset();
     panel_->on_session_invalidated();
+    refresh_buttons();
+}
+
+void debugger_window::attach() {
+    if (detach_ != detach_step::none) return;
+    const auto chosen = selected_target();
+    if (!chosen) {
+        append_log(target_box_->currentText().trimmed().isEmpty()
+                       ? tr("!! no target given")
+                       : tr("!! '%1' is not a host or host:port").arg(target_box_->currentText()));
+        return;
+    }
+    target_ = *chosen;
+    const auto host = format_target_address(target_.host, target_.port);
+
+    drop_session();
 
     QString err;
     session_ = make_session(backend_, this, &err);
@@ -370,6 +408,174 @@ void debugger_window::attach() {
         ready_ = true;
         ask_for_process_list();
     }
+    refresh_buttons();
+}
+
+void debugger_window::detach() {
+    if (!session_ || detach_ != detach_step::none) return;
+    if (backend_.k == session_backend::kind::in_process) {
+        begin_detach(true);
+        return;
+    }
+
+    // the console connection belongs to the session server, and others may be using it as well
+    detach_ = detach_step::asking;
+    refresh_buttons();
+    auto* probe = new rpc_client(session_);
+    const auto decide = [this, probe](int others) {
+        probe->deleteLater();
+        if (others == 0) {
+            begin_detach(true);
+            return;
+        }
+        QMessageBox box(QMessageBox::Question, tr("Detach"),
+                        others > 0 ? tr("%n other program(s) are using the session server and may need this console connection.", nullptr, others)
+                                   : tr("Could not find out whether other programs use this console connection."),
+                        QMessageBox::Cancel, this);
+        box.setInformativeText(tr("Disconnecting frees the console for tools like Target Manager, but cuts off everything that goes through the session server."));
+        auto* drop = box.addButton(tr("Disconnect Console"), QMessageBox::DestructiveRole);
+        auto* keep = box.addButton(tr("Keep Connection"), QMessageBox::AcceptRole);
+        box.setDefaultButton(keep);
+        const QPointer<session_api> before = session_;
+        box.exec();
+        if (!before || before != session_ || detach_ != detach_step::asking) return;   // went away while asking
+        if (box.clickedButton() == drop || box.clickedButton() == keep) {
+            begin_detach(box.clickedButton() == drop);
+        } else {
+            detach_ = detach_step::none;
+            refresh_buttons();
+        }
+    };
+    const bool ok = (backend_.k == session_backend::kind::remote_local) ? probe->connect_local(backend_.local_name) : probe->connect_tcp(backend_.host, backend_.port);
+    if (!ok) {
+        decide(-1);
+        return;
+    }
+    probe->call(QStringLiteral("server.status"), {}, [decide](bool called, const QJsonObject& r, const QString&) {
+        // not counting this question, the debugger itself and the tray that owns the server
+        const int others = r.value(QStringLiteral("clients")).toInt() - 2 - (r.value(QStringLiteral("has_owner")).toBool() ? 1 : 0);
+        // the box runs an event loop, which must not happen inside the reply handler
+        QTimer::singleShot(0, qApp, [decide, n = called ? std::max(others, 0) : -1] { decide(n); });
+    });
+}
+
+void debugger_window::begin_detach(bool disconnect_console) {
+    detach_ = detach_step::releasing;
+    detach_disconnects_ = disconnect_console;
+    pending_load_.reset();
+    refresh_buttons();
+    set_state(tr("detaching..."));
+    if (!ready_ || pid_ == 0) {   // nothing to let go of
+        finish_release();
+        return;
+    }
+    // requests are answered in order: once this one is, the breakpoints are gone and the threads run
+    panel_->release_process();
+    session_->refresh_process_list();
+    QTimer::singleShot(3000, session_, [this] {
+        if (detach_ == detach_step::releasing) finish_release();
+    });
+}
+
+void debugger_window::finish_release() {
+    if (!detach_disconnects_) {
+        finish_detach();
+        return;
+    }
+    detach_ = detach_step::disconnecting;
+    QTimer::singleShot(4000, session_, [this] {
+        if (detach_ != detach_step::disconnecting) return;
+        append_log(tr("!! the session server did not confirm the disconnect"));
+        finish_detach();
+    });
+    session_->disconnect_from_target();   // connection_state_changed tells when it is done
+}
+
+void debugger_window::finish_detach() {
+    const auto host = format_target_address(target_.host, target_.port);
+    const bool kept = !detach_disconnects_;
+    drop_session();
+    append_log(kept ? tr("-- detached, the session server keeps its connection to %1").arg(host) : tr("-- detached, %1 is free for other tools").arg(host));
+    set_state(kept ? tr("detached, connection kept") : tr("detached from %1").arg(host));
+}
+
+void debugger_window::load_program() {
+    if (!session_ || !ready_ || detach_ != detach_step::none || pending_load_) return;
+    const QPointer<session_api> before = session_;
+    const auto still_there = [&] { return before && before == session_ && ready_ && detach_ == detach_step::none; };
+
+    load_executable_dialog dlg(target_.file_server_dir, target_.home_dir, this);
+    dlg.force_debugging();
+    if (dlg.exec() != QDialog::Accepted) return;
+    const auto r = dlg.selection();
+    if (!still_there()) {
+        append_log(tr("!! not loaded, the session is gone"));
+        return;
+    }
+    if (r.path.isEmpty()) return;
+    if (!r.is_device_path && !QFileInfo(r.path).isFile()) {
+        append_log(tr("!! there is no file '%1'").arg(r.path));
+        set_state(tr("not loaded, no such file"));
+        return;
+    }
+
+    program_to_load p;
+    p.path       = r.path;
+    p.on_console = r.is_device_path;
+    p.serve_dir  = !r.file_serving_dir.isEmpty() ? r.file_serving_dir : r.is_device_path ? QString() : QFileInfo(r.path).absolutePath();
+    p.options    = target_.load;
+    p.options.cmdline             = r.cmdline;
+    p.options.home_dir            = r.home_dir;
+    p.options.reset_target        = r.reset_target;
+    p.options.clear_streams       = r.clear_streams;
+    p.options.enable_debug_module = true;
+    p.options.disable_ppu_debug   = false;
+    p.options.disable_spu_debug   = r.disable_spu_debug;
+
+    if (pid_ == 0) {
+        start_load(p);
+        return;
+    }
+
+    const auto running = self_path_.isEmpty() ? tr("process 0x%1").arg(pid_, 0, 16) : self_path_;
+    const auto answer = QMessageBox::question(this, tr("Load"), tr("%1 is still running. The console runs one program at a time.\n\nEnd it and load the new one?").arg(running),
+                                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
+    if (answer != QMessageBox::Yes || !still_there()) return;
+    if (pid_ == 0) {   // ended by itself meanwhile
+        start_load(p);
+        return;
+    }
+    const auto pid = pid_;
+    pending_load_ = p;
+    refresh_buttons();
+    set_state(tr("ending process 0x%1...").arg(pid, 0, 16));
+    session_->terminate_process(pid);
+    QTimer::singleShot(10000, session_, [this, pid] {
+        if (!pending_load_ || pid_ != pid) return;
+        pending_load_.reset();
+        refresh_buttons();
+        append_log(tr("!! process 0x%1 did not end, nothing loaded").arg(pid, 0, 16));
+        set_state(tr("attached to pid 0x%1").arg(pid, 0, 16));
+    });
+}
+
+void debugger_window::start_load(const program_to_load& p) {
+    if (!p.serve_dir.isEmpty()) {
+        target_.file_server_dir = p.serve_dir;
+        session_->set_file_serving_dir(p.serve_dir);
+    }
+    panel_->clear_symbols();   // those of the last program would name the wrong things
+    if (!p.on_console) load_symbols_beside(p.path);
+    set_state(tr("loading %1...").arg(QFileInfo(p.path).fileName()));
+    session_->load_executable(p.path, p.options);
+}
+
+void debugger_window::load_symbols_beside(const QString& host_path) {
+    const QFileInfo program(host_path);
+    const QFileInfo elf(program.dir(), program.completeBaseName() + QStringLiteral(".elf"));
+    if (elf.isFile() && panel_->load_symbols(elf.absoluteFilePath())) return;
+    if (elf != program && panel_->load_symbols(program.absoluteFilePath())) return;
+    append_log(tr("-- no symbols for '%1'. Use Symbols... to pick the .elf it was built from.").arg(program.fileName()));
 }
 
 void debugger_window::ask_for_process_list() {
@@ -436,6 +642,11 @@ void debugger_window::wire_session() {
     connect(s, &session_api::threads_ready,            d, &debugger_panel::on_threads_ready);
     connect(s, &session_api::process_list_ready, d,
             [this, s, d](QList<session_api::process_summary> processes) {
+                if (detach_ == detach_step::releasing) {
+                    finish_release();
+                    return;
+                }
+                if (detach_ == detach_step::disconnecting) return;
                 if (processes.isEmpty()) {
                     if (pid_ != 0) {
                         append_log(tr("-- process 0x%1 has ended").arg(pid_, 0, 16));
@@ -443,6 +654,11 @@ void debugger_window::wire_session() {
                         d->on_session_invalidated();
                     }
                     set_state(tr("attached, no process running"));
+                    if (pending_load_) {
+                        const auto next = *std::exchange(pending_load_, std::nullopt);
+                        refresh_buttons();
+                        start_load(next);
+                    }
                     return;
                 }
                 // the list comes again whenever a process starts or ends, or another client asks
@@ -462,6 +678,7 @@ void debugger_window::wire_session() {
 
     connect(s, &session_api::session_ready, this, [this](std::uint16_t, std::uint16_t) {
         ready_ = true;
+        refresh_buttons();
         set_state(tr("session ready, looking for a process"));
         ask_for_process_list();
     });
@@ -470,10 +687,22 @@ void debugger_window::wire_session() {
         ready_ = false;
         asked_for_processes_ = false;
         pid_ = 0;
+        pending_load_.reset();
+        refresh_buttons();
+    });
+    connect(s, &session_api::load_ext_reply, this, [this](std::uint32_t status) {
+        append_log(tr("-- load: %1").arg(load_reply_text(status)));
+        if (status != 0) set_state(tr("could not load: %1").arg(load_reply_text(status)));
     });
     connect(s, &session_api::connection_state_changed, this, [this](opentm::tm_core::tcp_connection::state st) {
         using state = opentm::tm_core::tcp_connection::state;
         if (st != state::disconnected && st != state::error_state) return;
+        if (detach_ == detach_step::disconnecting) {
+            finish_detach();
+            return;
+        }
+        ready_ = false;
+        refresh_buttons();
         set_state(tr("not connected to %1").arg(format_target_address(target_.host, target_.port)));
     });
     connect(s, &session_api::protocol_rejected, this,

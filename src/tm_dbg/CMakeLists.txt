@@ -4,6 +4,8 @@ qt_add_executable(opentm_dbg
     debugger_window.h
     debugger_panel.cpp
     debugger_panel.h
+    ../tm_ui/load_executable_dialog.cpp
+    ../tm_ui/load_executable_dialog.h
 )
 
 set_target_properties(opentm_dbg PROPERTIES

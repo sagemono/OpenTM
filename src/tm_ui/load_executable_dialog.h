@@ -31,6 +31,9 @@ public:
 
     explicit load_executable_dialog(const QString& default_app_home = {}, const QString& default_home = {}, QWidget* parent = nullptr);
 
+    // for the debugger: debugging is always on and cannot be switched off
+    void force_debugging();
+
     result selection() const;
 
     void save_state() const;
