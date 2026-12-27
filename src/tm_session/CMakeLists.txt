@@ -30,6 +30,7 @@ add_library(tm_session STATIC
     server_version.h
     load_options.h
     load_reply.h
+    symbol_files.h
     load_options_codec.cpp
     load_options_codec.h
     target_record_codec.cpp

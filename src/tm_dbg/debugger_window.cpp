@@ -3,6 +3,7 @@
 #include "debugger_panel.h"
 
 #include <tm_session/load_reply.h>
+#include <tm_session/symbol_files.h>
 #include <tm_session/target_address.h>
 #include <tm_ui/load_executable_dialog.h>
 
@@ -159,9 +160,10 @@ void debugger_window::try_symbols_for(const QString& kit_path) {
     }
 
     const auto base = QFileInfo(kit_path).completeBaseName();
+    const auto names = elf_names_for(kit_path) << base + QStringLiteral(".self");
     for (const auto& dir : dirs) {
-        for (const auto& suffix : {QStringLiteral(".elf"), QStringLiteral(".self")}) {
-            const QFileInfo candidate(QDir(dir), base + suffix);
+        for (const auto& name : names) {
+            const QFileInfo candidate(QDir(dir), name);
             if (!candidate.isFile()) continue;
             if (panel_->load_symbols(candidate.absoluteFilePath())) return;
         }
@@ -572,9 +574,11 @@ void debugger_window::start_load(const program_to_load& p) {
 
 void debugger_window::load_symbols_beside(const QString& host_path) {
     const QFileInfo program(host_path);
-    const QFileInfo elf(program.dir(), program.completeBaseName() + QStringLiteral(".elf"));
-    if (elf.isFile() && panel_->load_symbols(elf.absoluteFilePath())) return;
-    if (elf != program && panel_->load_symbols(program.absoluteFilePath())) return;
+    for (const auto& name : elf_names_for(host_path)) {
+        const QFileInfo elf(program.dir(), name);
+        if (elf != program && elf.isFile() && panel_->load_symbols(elf.absoluteFilePath())) return;
+    }
+    if (panel_->load_symbols(program.absoluteFilePath())) return;
     append_log(tr("-- no symbols for '%1'. Use Symbols... to pick the .elf it was built from.").arg(program.fileName()));
 }
 
