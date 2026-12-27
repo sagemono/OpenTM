@@ -40,7 +40,13 @@ target_include_directories(tm_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
-find_package(capstone CONFIG REQUIRED)
+# Debian and Ubuntu ship capstone without a CMake config, only with a .pc file
+find_package(capstone CONFIG QUIET)
+if(NOT TARGET capstone::capstone)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(capstone REQUIRED IMPORTED_TARGET GLOBAL capstone)
+    add_library(capstone::capstone ALIAS PkgConfig::capstone)
+endif()
 
 target_link_libraries(tm_core
     PUBLIC
