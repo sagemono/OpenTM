@@ -375,6 +375,13 @@ void debug_controller::on_stop_event(const opentm::tm_core::dbgp::response& r) {
         }
     }
 
+    if (ev->reason == dbgp::event_process_created || ev->reason == dbgp::event_process_exit
+        || ev->reason == dbgp::event_process_killed) {
+        emit log_message(QStringLiteral("    >> process 0x%1 %2").arg(r.process_id, 0, 16).arg(ev->reason == dbgp::event_process_created ? QStringLiteral("created") : QStringLiteral("ended")));
+        emit process_list_stale();
+        return;
+    }
+
     if (!dbgp::is_ppu_thread_stop(ev->reason)) {
         if (!reported_events_.contains(ev->reason)) {
             reported_events_.insert(ev->reason);

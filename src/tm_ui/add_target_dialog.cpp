@@ -1,6 +1,7 @@
 #include "add_target_dialog.h"
 
 #include <tm_core/wol.h>
+#include <tm_session/target_address.h>
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -35,7 +36,7 @@ add_target_dialog::add_target_dialog(QWidget* parent) : QDialog(parent) {
     form->addRow(tr("&Target type:"), type_combo_);
 
     host_edit_ = new QLineEdit(this);
-    host_edit_->setPlaceholderText(tr("192.0.2.10"));
+    host_edit_->setPlaceholderText(tr("192.0.2.10 or 192.0.2.10:1000"));
     form->addRow(tr("&Host or IP:"), host_edit_);
 
     port_spin_ = new QSpinBox(this);
@@ -76,6 +77,7 @@ add_target_dialog::add_target_dialog(QWidget* parent) : QDialog(parent) {
     layout->addWidget(buttons);
 
     connect(type_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this, &add_target_dialog::on_type_changed);
+    connect(host_edit_, &QLineEdit::editingFinished, this, &add_target_dialog::split_host_port);
     connect(port_spin_, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { port_follows_type_ = false; });
 }
 
@@ -87,6 +89,16 @@ void add_target_dialog::on_type_changed(int index) {
         QSignalBlocker block(port_spin_);
         port_spin_->setValue(port);
     }
+}
+
+// "host:port" typed as the host goes to the fields it belongs in
+void add_target_dialog::split_host_port() {
+    const auto address = parse_target_address(host_edit_->text());
+    if (!address || address->port == 0) return;
+    host_edit_->setText(address->host);
+    const int idx = type_combo_->findData(static_cast<int>(opentm::tm_core::target_type_for_port(address->port)));
+    if (idx >= 0) type_combo_->setCurrentIndex(idx);
+    port_spin_->setValue(address->port);
 }
 
 void add_target_dialog::set_record(const target_record& r) {

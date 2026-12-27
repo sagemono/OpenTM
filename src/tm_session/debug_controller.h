@@ -87,6 +87,7 @@ signals:
     void running_changed(bool running);
     void halt_finished(quint32 status);
     void process_changed(quint32 pid);
+    void process_list_stale();   // some process was created or has ended
 
 private:
     enum class kind {

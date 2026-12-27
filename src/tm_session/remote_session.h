@@ -97,6 +97,9 @@ private:
     rpc_client    rpc_;
     target_record record_;
     QString       handle_;   // server-side session key, stable across renames
+    quint64  open_id_ = 0;
+    bool     opening_ = false;              // target.open is on its way
+    bool     connect_after_open_ = false;
     bool          connected_     = false;
     bool          session_ready_ = false;
     QString       peer_;

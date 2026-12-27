@@ -26,6 +26,7 @@ add_library(tm_session STATIC
     session_factory.cpp
     session_factory.h
     target_record.h
+    target_address.h
     load_options.h
     load_options_codec.cpp
     load_options_codec.h

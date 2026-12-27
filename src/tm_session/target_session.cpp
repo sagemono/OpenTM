@@ -93,6 +93,13 @@ void target_session::wire() {
     connect(&debug_, &debug_controller::running_changed,     this, &session_api::debug_running_changed);
     connect(&debug_, &debug_controller::halt_finished,       this, &session_api::debug_halt_finished);
     connect(&debug_, &debug_controller::process_changed,     this, &session_api::debug_process_changed);
+    // a moment later: a new process does not have its details yet, and events can come in bursts
+    process_list_timer_.setSingleShot(true);
+    process_list_timer_.setInterval(300);
+    connect(&debug_, &debug_controller::process_list_stale, &process_list_timer_, qOverload<>(&QTimer::start));
+    connect(&process_list_timer_, &QTimer::timeout, this, [this] {
+        if (is_session_ready()) refresh_process_list();
+    });
     connect(&actions_,  &target_actions::log_message,             this, &session_api::log_message);
     connect(&conn_,     &tc::log_message,                         this, &session_api::log_message);
     connect(&conn_,     &tc::error_occurred,                      this, &session_api::error);

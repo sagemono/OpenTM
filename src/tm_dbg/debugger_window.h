@@ -10,6 +10,7 @@
 #include <QStringList>
 
 #include <cstdint>
+#include <optional>
 
 class QComboBox;
 class QLabel;
@@ -41,7 +42,9 @@ private:
     void restore_layout();
     void reset_layout();
     static QStringList pane_order();
-    target_record selected_target() const;
+    std::optional<target_record> selected_target() const;   // nullopt if the address makes no sense
+    void select_type(opentm::tm_core::target_type type);
+    void follow_target_choice(int row);
     void wire_session();
     void ask_for_process_list();
     void try_symbols_for(const QString& kit_path);
@@ -60,6 +63,7 @@ private:
     debugger_panel*  panel_    = nullptr;
     QLabel*          state_    = nullptr;
     QComboBox*       target_box_  = nullptr;
+    QComboBox*       type_box_    = nullptr;
     QPushButton*     attach_btn_  = nullptr;
     QHash<QString, QDockWidget*> docks_;
 };

@@ -7,6 +7,8 @@
 
 #include <QJsonArray>
 
+#include <utility>
+
 namespace opentm::tm_ui {
 
 namespace {
@@ -203,9 +205,20 @@ void remote_session::set_target(const target_record& r) {
     handle_ = r.id.isEmpty() ? (r.name.isEmpty() ? QStringLiteral("%1:%2").arg(r.host).arg(r.port) : r.name) : r.id;
     // the whole record goes over: the server drives resets, WoL and file
     // serving from its own copy, so a partial one silently loses those settings
+    const auto open = ++open_id_;
+    opening_ = true;
+    connect_after_open_ = false;
     rpc_.call(QStringLiteral("target.open"), {{"record", target_record_to_json(r)}},
-              [this](bool ok, const QJsonObject& reply, const QString& err) {
+              [this, open](bool ok, const QJsonObject& reply, const QString& err) {
+        if (open != open_id_) return;   // another target was chosen meanwhile
+        opening_ = false;
+        const bool connect_now = std::exchange(connect_after_open_, false);
         if (!ok) {
+            if (connect_now) {
+                connected_ = false;
+                state_     = opentm::tm_core::tcp_connection::state::disconnected;
+                emit connection_state_changed(state_);
+            }
             emit error(QStringLiteral("target.open: %1").arg(err));
             return;
         }
@@ -225,12 +238,15 @@ void remote_session::set_target(const target_record& r) {
             handle_ = given;
         }
         refresh_status();
+        if (connect_now) connect_to_target();
     });
 }
 
 void remote_session::clear_target() {
     record_      = {};
     handle_.clear();
+    ++open_id_;
+    opening_ = connect_after_open_ = false;
     connected_ = session_ready_ = false;
 }
 
@@ -242,6 +258,11 @@ void remote_session::set_file_serving_dir(const QString& dir) {
 void remote_session::connect_to_target() {
     connected_ = true;
     state_     = opentm::tm_core::tcp_connection::state::tcp_connecting;
+    if (opening_) {
+        // the server may know this console under another handle, and only its answer tells
+        connect_after_open_ = true;
+        return;
+    }
     rpc_.call(QStringLiteral("target.connect"), {{"target", handle_}}, [this](bool ok, const QJsonObject& r, const QString& err) {
         if (!ok) {
             connected_ = false;
@@ -258,6 +279,7 @@ void remote_session::connect_to_target() {
 }
 
 void remote_session::disconnect_from_target() {
+    connect_after_open_ = false;
     connected_ = session_ready_ = false;
     send(QStringLiteral("target.disconnect"));
 }

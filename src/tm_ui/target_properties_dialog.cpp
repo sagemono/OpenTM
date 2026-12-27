@@ -1,5 +1,7 @@
 #include "target_properties_dialog.h"
 
+#include <tm_session/target_address.h>
+
 #include <QCheckBox>
 
 #include <algorithm>
@@ -203,6 +205,12 @@ QWidget* target_properties_dialog::build_tm_properties_page() {
     auto* conn = add_group(grid, nullptr, tr("Connection Properties"));
     host_ = add_text(grid, conn, tr("IP address or host name"), rec_.host);
     port_ = add_int(grid, conn, tr("Port"), rec_.port, 1, 65535);
+    connect(host_, &QLineEdit::editingFinished, this, [this] {
+        const auto address = parse_target_address(host_->text());
+        if (!address || address->port == 0) return;
+        host_->setText(address->host);
+        port_->setValue(address->port);
+    });
 
     auto* serving = add_group(grid, nullptr, tr("File Serving"));
     file_serv_ = add_text(grid, serving, tr("File server directory (app_home/)"), rec_.file_server_dir);

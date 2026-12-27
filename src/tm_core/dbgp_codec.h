@@ -360,6 +360,9 @@ struct stop_event {
 constexpr bool is_spu_event(std::uint32_t reason) noexcept {
     return reason == 0x30u || reason == 0x32u || reason == 0x33u;
 }
+inline constexpr std::uint32_t event_process_created  = 0x00u;
+inline constexpr std::uint32_t event_process_exit     = 0x01u;
+inline constexpr std::uint32_t event_process_killed   = 0x02u;
 inline constexpr std::uint32_t stop_reason_breakpoint = 0x10u;  // 37 byte body
 inline constexpr std::uint32_t stop_reason_alignment  = 0x12u;  // own layout, see parse_stop_event
 inline constexpr std::uint32_t stop_reason_bad_access = 0x16u;

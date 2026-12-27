@@ -136,6 +136,7 @@ private:
     void cancel_reconnect();
 
     QTimer reconnect_timer_;
+    QTimer process_list_timer_;
     int    reconnect_attempts_ = 0;
     bool   auto_reconnect_     = true;
     bool   user_disconnected_  = false;

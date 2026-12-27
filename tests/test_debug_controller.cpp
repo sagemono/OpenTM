@@ -184,3 +184,20 @@ TEST_CASE("a DEX console answers with another envelope than it is asked with", "
     dbg.on_frame_received(dbgp_reply(opentm::tm_core::dbgshl::cmd::stop_event, 0, stop_body(), 0x02100000));
     CHECK(stops == 1);
 }
+
+TEST_CASE("process events ask for a new process list", "[debug_controller]") {
+    session_controller session(nullptr);
+    debug_controller dbg(nullptr, &session);
+    int stale = 0, stops = 0;
+    QObject::connect(&dbg, &debug_controller::process_list_stale, [&] { ++stale; });
+    QObject::connect(&dbg, &debug_controller::thread_stopped, [&](quint64, quint64, quint32) { ++stops; });
+
+    dbg.set_process(0x01000500);   // they count whatever process the debugger is on
+    for (const std::uint8_t reason : {0x00, 0x01, 0x02}) {
+        dbg.on_frame_received(dbgp_reply(opentm::tm_core::dbgshl::cmd::stop_event, 0, {0, 0, 0, reason, 0, 0, 0, 0, 0, 0, 0, 0}));
+    }
+    CHECK(stale == 3);
+    dbg.on_frame_received(dbgp_reply(opentm::tm_core::dbgshl::cmd::stop_event, 0, {0, 0, 0, 0x60, 0, 0, 0, 0}));
+    CHECK(stale == 3);
+    CHECK(stops == 0);
+}

@@ -150,10 +150,25 @@ rpc_server::managed* rpc_server::open_target(const QJsonObject& p, QString& err)
     // adhoc callers such as the CLI get the name as their handle
     const QString handle = r.id.isEmpty() ? r.name : r.id;
 
+    // a session that never got through may have been opened with the wrong type; that must not block the right one
+    const auto is_idle = [](const managed* m) {
+        using state = opentm::tm_core::tcp_connection::state;
+        const auto st = m->session->connection_state();
+        return st == state::disconnected || st == state::error_state;
+    };
+    const auto retype = [&](managed* m) {
+        auto updated = m->session->target();
+        updated.type = r.type;
+        m->session->set_target(updated);
+        emit log_message(QStringLiteral("target '%1' changed to %2").arg(m->name, QString::fromUtf8(target_type_string(r.type).data())));
+    };
+
     if (auto it = sessions_.constFind(handle); it != sessions_.constEnd()) {
         auto* have_m = *it;
         const auto& have = have_m->session->target();
-        if (have.host != r.host || have.port != r.port || have.type != r.type) {
+        if (have.host == r.host && have.port == r.port && have.type != r.type && is_idle(have_m)) {
+            retype(have_m);
+        } else if (have.host != r.host || have.port != r.port || have.type != r.type) {
             err = QStringLiteral("target '%1' is already open on %2:%3").arg(have_m->name, have.host).arg(have.port);
             return nullptr;
         }
@@ -176,6 +191,11 @@ rpc_server::managed* rpc_server::open_target(const QJsonObject& p, QString& err)
     for (auto* have_m : std::as_const(sessions_)) {
         const auto& have = have_m->session->target();
         if (have.host == r.host && have.port == r.port) {
+            if (have.type != r.type && !is_idle(have_m)) {
+                err = QStringLiteral("%1:%2 is already open as '%3' with another target type").arg(r.host).arg(r.port).arg(have_m->name);
+                return nullptr;
+            }
+            if (have.type != r.type) retype(have_m);
             emit log_message(QStringLiteral("'%1' is already open as '%2' - attaching to that session").arg(handle, have_m->handle));
             return have_m;
         }

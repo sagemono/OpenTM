@@ -26,6 +26,7 @@ public:
 
 private slots:
     void on_type_changed(int index);
+    void split_host_port();
 
 private:
     QLineEdit* name_edit_            = nullptr;

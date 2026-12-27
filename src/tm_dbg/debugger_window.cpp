@@ -2,6 +2,8 @@
 
 #include "debugger_panel.h"
 
+#include <tm_session/target_address.h>
+
 #include <tm_core/target_type.h>
 
 #include <QApplication>
@@ -53,9 +55,16 @@ void debugger_window::build_ui() {
     target_box_ = new QComboBox(this);
     target_box_->setEditable(true);
     target_box_->setMinimumWidth(280);
-    target_box_->lineEdit()->setPlaceholderText(QStringLiteral("10.0.0.231"));
-    if (!target_.host.isEmpty()) target_box_->setEditText(target_.host);
+    target_box_->lineEdit()->setPlaceholderText(tr("10.0.0.231 or 10.0.0.231:1000"));
+    if (!target_.host.isEmpty()) target_box_->setEditText(format_target_address(target_.host, target_.port));
     bar->addWidget(target_box_);
+
+    type_box_ = new QComboBox(this);
+    type_box_->addItem(tr("DECR devkit"), static_cast<int>(opentm::tm_core::target_type::decr_tcp));
+    type_box_->addItem(tr("DEX console"), static_cast<int>(opentm::tm_core::target_type::cfw_dex));
+    type_box_->setToolTip(tr("DECR devkits listen on port 8530, debug stations and consoles on DEX firmware on port 1000"));
+    select_type(target_.type);
+    bar->addWidget(type_box_);
 
     attach_btn_ = new QPushButton(tr("Attach"), this);
     bar->addWidget(attach_btn_);
@@ -71,6 +80,10 @@ void debugger_window::build_ui() {
     });
     connect(attach_btn_, &QPushButton::clicked, this, &debugger_window::attach);
     connect(target_box_->lineEdit(), &QLineEdit::returnPressed, this, &debugger_window::attach);
+    connect(target_box_, &QComboBox::currentIndexChanged, this, &debugger_window::follow_target_choice);
+    connect(target_box_->lineEdit(), &QLineEdit::textEdited, this, [this](const QString& text) {
+        if (const auto address = parse_target_address(text)) select_type(opentm::tm_core::target_type_for_port(address->port));
+    });
 
     panel_ = new debugger_panel(this);
     build_panes();
@@ -191,28 +204,46 @@ void debugger_window::set_state(const QString& text) {
     if (state_) state_->setText(text);
 }
 
-target_record debugger_window::selected_target() const {
-    const int row = target_box_->currentIndex();
-    if (row >= 0) {
-        const auto data = target_box_->itemData(row).toMap();
-        if (!data.isEmpty() &&
-            data.value(QStringLiteral("text")).toString() == target_box_->currentText()) {
-            target_record r = target_;
-            r.id   = data.value(QStringLiteral("handle")).toString();
-            r.name = data.value(QStringLiteral("name")).toString();
-            r.host = data.value(QStringLiteral("host")).toString();
-            r.port = static_cast<quint16>(data.value(QStringLiteral("port")).toInt());
-            if (const auto t = opentm::tm_core::target_type_from_string(data.value(QStringLiteral("type")).toString().toStdString())) {
-                r.type = *t;
-            }
-            return r;
-        }
+void debugger_window::select_type(opentm::tm_core::target_type type) {
+    const int row = type_box_->findData(static_cast<int>(type));
+    if (row >= 0) type_box_->setCurrentIndex(row);
+}
+
+void debugger_window::follow_target_choice(int row) {
+    const auto data = target_box_->itemData(row).toMap();
+    if (const auto t = opentm::tm_core::target_type_from_string(data.value(QStringLiteral("type")).toString().toStdString())) {
+        select_type(*t);
     }
+}
+
+std::optional<target_record> debugger_window::selected_target() const {
+    const auto type = static_cast<opentm::tm_core::target_type>(type_box_->currentData().toInt());
+    const auto text = target_box_->currentText().trimmed();
 
     target_record r = target_;
-    r.host = target_box_->currentText().trimmed();
-    r.name = r.host;
-    r.id   = r.host;
+    r.type = type;
+
+    const int row = target_box_->findText(text, Qt::MatchFixedString);
+    const auto data = row >= 0 ? target_box_->itemData(row).toMap() : QVariantMap{};
+    if (!data.isEmpty()) {
+        r.host = data.value(QStringLiteral("host")).toString();
+        r.port = static_cast<quint16>(data.value(QStringLiteral("port")).toInt());
+        if (data.value(QStringLiteral("type")).toString().toStdString() == opentm::tm_core::target_type_string(type)) {
+            r.id   = data.value(QStringLiteral("handle")).toString();
+            r.name = data.value(QStringLiteral("name")).toString();
+            return r;
+        }
+        // open on the server as the other type: that session can never work, so ask for a new one
+        r.port = opentm::tm_core::default_deci3_port(type);
+    } else {
+        const auto address = parse_target_address(text);
+        if (!address) return std::nullopt;
+        r.host = address->host;
+        r.port = address->port != 0 ? address->port : opentm::tm_core::default_deci3_port(type);
+    }
+    // with the port in it, so it cannot collide with a session for the same console on another port
+    r.name = format_target_address(r.host, r.port);
+    r.id   = r.name;
     return r;
 }
 
@@ -234,7 +265,7 @@ void debugger_window::discover_targets() {
             return;
         }
         const auto targets = reply.value(QStringLiteral("targets")).toArray();
-        const auto wanted  = target_box_->currentText().trimmed();
+        const bool wanted  = !target_.host.isEmpty();   // named on the command line
 
         target_box_->clear();
         int preferred = -1;
@@ -242,39 +273,52 @@ void debugger_window::discover_targets() {
             const auto o = v.toObject();
             const auto host = o.value(QStringLiteral("host")).toString();
             const auto name = o.value(QStringLiteral("name")).toString();
-            const auto label = (name.isEmpty() || name == host) ? host : QStringLiteral("%1  (%2)").arg(name, host);
+            const auto port = static_cast<quint16>(o.value(QStringLiteral("port")).toInt());
+            const auto address = format_target_address(host, port);
+            const auto label = (name.isEmpty() || name == host || name == address) ? address : QStringLiteral("%1  (%2)").arg(name, address);
             QVariantMap data{
                 {QStringLiteral("handle"), o.value(QStringLiteral("target")).toString()},
                 {QStringLiteral("name"),   name},
                 {QStringLiteral("host"),   host},
-                {QStringLiteral("port"),   o.value(QStringLiteral("port")).toInt()},
+                {QStringLiteral("port"),   port},
                 {QStringLiteral("type"),   o.value(QStringLiteral("type")).toString()},
                 {QStringLiteral("text"),   label},
             };
             target_box_->addItem(label, data);
-            if (!wanted.isEmpty() && host == wanted) preferred = target_box_->count() - 1;
+            if (wanted && host == target_.host && port == target_.port) preferred = target_box_->count() - 1;
         }
 
         if (target_box_->count() == 0) {
-            append_log(tr("-- the session server has no console open. Connect one in the target manager, or type a host here."));
-            if (!wanted.isEmpty()) target_box_->setEditText(wanted);
-            return;
+            append_log(wanted ? tr("-- the session server has no console open yet")
+                              : tr("-- the session server has no console open. Connect one in the target manager, or type a host here."));
+        } else {
+            append_log(tr("-- %1 console(s) open on the server").arg(target_box_->count()));
         }
 
-        target_box_->setCurrentIndex(preferred >= 0 ? preferred : 0);
-        append_log(tr("-- %1 console(s) open on the server").arg(target_box_->count()));
-        if (target_box_->count() == 1 || preferred >= 0) attach();// one console and nothing to choose, just attach to it
+        if (preferred >= 0) {
+            target_box_->setCurrentIndex(preferred);
+        } else if (wanted) {
+            target_box_->setCurrentIndex(-1);
+            target_box_->setEditText(format_target_address(target_.host, target_.port));
+        } else if (target_box_->count() > 0) {
+            target_box_->setCurrentIndex(0);
+        }
+        if (wanted) select_type(target_.type);
+
+        if (wanted || target_box_->count() == 1) attach();   // named, or one console and nothing to choose
     });
 }
 
 void debugger_window::attach() {
     const auto chosen = selected_target();
-    if (chosen.host.isEmpty()) {
-        append_log(tr("!! no target given"));
+    if (!chosen) {
+        append_log(target_box_->currentText().trimmed().isEmpty()
+                       ? tr("!! no target given")
+                       : tr("!! '%1' is not a host or host:port").arg(target_box_->currentText()));
         return;
     }
-    target_ = chosen;
-    const auto host = target_.host;
+    target_ = *chosen;
+    const auto host = format_target_address(target_.host, target_.port);
 
     if (session_) {
         session_->disconnect(this);
@@ -285,6 +329,7 @@ void debugger_window::attach() {
     }
     ready_ = false;
     asked_for_processes_ = false;
+    pid_ = 0;
     panel_->on_session_invalidated();
 
     QString err;
@@ -344,6 +389,7 @@ void debugger_window::wire_session() {
             return;
         }
         append_log(QStringLiteral("!! ") + m);
+        if (m.startsWith(QLatin1String("target.open:"))) set_state(tr("could not open the target"));
     });
 
     connect(d, &debugger_panel::memory_requested,           s, &session_api::debug_read_memory);
@@ -379,8 +425,17 @@ void debugger_window::wire_session() {
     connect(s, &session_api::process_list_ready, d,
             [this, s, d](QList<session_api::process_summary> processes) {
                 if (processes.isEmpty()) {
+                    if (pid_ != 0) {
+                        append_log(tr("-- process 0x%1 has ended").arg(pid_, 0, 16));
+                        pid_ = 0;
+                        d->on_session_invalidated();
+                    }
                     set_state(tr("attached, no process running"));
                     return;
+                }
+                // the list comes again whenever a process starts or ends, or another client asks
+                for (const auto& p : processes) {
+                    if (p.pid == pid_) return;
                 }
                 const auto pid = processes.front().pid;
                 pid_ = pid;
@@ -399,7 +454,16 @@ void debugger_window::wire_session() {
         ask_for_process_list();
     });
     connect(s, &session_api::debug_agent_ready, this, [this] { ask_for_process_list(); });
-    connect(s, &session_api::session_invalidated, this, [this] { ready_ = false; });
+    connect(s, &session_api::session_invalidated, this, [this] {
+        ready_ = false;
+        asked_for_processes_ = false;
+        pid_ = 0;
+    });
+    connect(s, &session_api::connection_state_changed, this, [this](opentm::tm_core::tcp_connection::state st) {
+        using state = opentm::tm_core::tcp_connection::state;
+        if (st != state::disconnected && st != state::error_state) return;
+        set_state(tr("not connected to %1").arg(format_target_address(target_.host, target_.port)));
+    });
     connect(s, &session_api::protocol_rejected, this,
             [this](quint32, const QString& name, quint8 status) {
         if (status != 0x02) return;
