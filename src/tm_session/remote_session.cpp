@@ -388,6 +388,14 @@ void remote_session::on_event(const QString& target, const QString& name, const 
         regs.lr  = hex_value(p.value("lr"));
         regs.ctr = hex_value(p.value("ctr"));
         regs.cr  = static_cast<std::uint32_t>(hex_value(p.value("cr")));
+        regs.xer   = hex_value(p.value("xer"));
+        regs.fpscr = static_cast<std::uint32_t>(hex_value(p.value("fpscr")));
+        // a server from before the masks sends neither them nor xer and fpscr
+        namespace dbgp = opentm::tm_core::dbgp;
+        const bool masks = p.contains("gpr_mask");
+        regs.gpr_mask = masks ? static_cast<std::uint32_t>(hex_value(p.value("gpr_mask"))) : 0xffffffffu;
+        regs.spr_mask = masks ? static_cast<std::uint16_t>(hex_value(p.value("spr_mask")))
+                              : static_cast<std::uint16_t>(dbgp::spr_pc | dbgp::spr_cr | dbgp::spr_lr | dbgp::spr_ctr);
         const auto gprs = p.value("gpr").toArray();
         for (int i = 0; i < gprs.size() && i < static_cast<int>(regs.gpr.size()); ++i) {
             regs.gpr[static_cast<std::size_t>(i)] = hex_value(gprs.at(i));
@@ -399,6 +407,8 @@ void remote_session::on_event(const QString& target, const QString& name, const 
         emit debug_breakpoint_added(hex_value(p.value("address")), static_cast<quint32>(num(p.value("status"))));
     } else if (name == QLatin1String("debug_breakpoint_removed")) {
         emit debug_breakpoint_removed(hex_value(p.value("address")), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_watchpoint")) {
+        emit debug_watchpoint_changed(hex_value(p.value("address")), static_cast<quint32>(num(p.value("mode"))), static_cast<quint32>(num(p.value("status"))));
     } else if (name == QLatin1String("debug_stopped")) {
         emit debug_thread_stopped(hex_value(p.value("thread")), hex_value(p.value("address")), static_cast<quint32>(num(p.value("reason"))));
     } else if (name == QLatin1String("debug_running")) {
@@ -502,6 +512,14 @@ void remote_session::debug_set_breakpoint(quint64 address) {
 void remote_session::debug_clear_breakpoint(quint64 address) {
     send(QStringLiteral("debug.clear_breakpoint"), {{"address", hex_of(address)}});
 }
+
+void remote_session::debug_set_watchpoint(quint64 address, quint32 mode) {
+    namespace dbgp = opentm::tm_core::dbgp;
+    const auto access = mode == dbgp::watch_read ? QStringLiteral("read") : mode == dbgp::watch_access ? QStringLiteral("access") : QStringLiteral("write");
+    send(QStringLiteral("debug.set_watchpoint"), {{"address", QStringLiteral("0x%1").arg(address, 0, 16)}, {"access", access}});
+}
+
+void remote_session::debug_clear_watchpoint() { send(QStringLiteral("debug.clear_watchpoint")); }
 
 void remote_session::debug_resume(QList<quint64> thread_ids) {
     send(QStringLiteral("debug.resume"), {{"threads", hex_list(thread_ids)}});

@@ -88,6 +88,7 @@ void target_session::wire() {
     connect(&debug_, &debug_controller::registers_written,   this, &session_api::debug_registers_written);
     connect(&debug_, &debug_controller::breakpoint_added,    this, &session_api::debug_breakpoint_added);
     connect(&debug_, &debug_controller::breakpoint_removed,  this, &session_api::debug_breakpoint_removed);
+    connect(&debug_, &debug_controller::watchpoint_changed,  this, &session_api::debug_watchpoint_changed);
     connect(&debug_, &debug_controller::thread_stopped,      this, &session_api::debug_thread_stopped);
     connect(&debug_, &debug_controller::running_changed,     this, &session_api::debug_running_changed);
     connect(&debug_, &debug_controller::halt_finished,       this, &session_api::debug_halt_finished);

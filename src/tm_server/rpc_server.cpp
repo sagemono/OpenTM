@@ -288,7 +288,7 @@ void rpc_server::wire_session_events(managed* m) {
             [this, tag](quint64 tid, opentm::tm_core::dbgp::ppu_registers r) {
         QJsonArray gprs;
         for (auto v : r.gpr) gprs.append(hex(v));
-        broadcast_event(tag, QStringLiteral("debug_registers"), {{"thread", hex(tid)}, {"pc", hex(r.pc)}, {"lr", hex(r.lr)}, {"ctr", hex(r.ctr)}, {"cr", hex(r.cr)}, {"gpr", gprs}});
+        broadcast_event(tag, QStringLiteral("debug_registers"), {{"thread", hex(tid)}, {"pc", hex(r.pc)}, {"lr", hex(r.lr)}, {"ctr", hex(r.ctr)}, {"cr", hex(r.cr)}, {"xer", hex(r.xer)}, {"fpscr", hex(r.fpscr)}, {"gpr", gprs}, {"gpr_mask", hex(r.gpr_mask)}, {"spr_mask", hex(r.spr_mask)}});
     });
     connect(s, &api::debug_registers_written, this, [this, tag](quint64 tid, quint32 st) {
         broadcast_event(tag, QStringLiteral("debug_registers_written"), {{"thread", hex(tid)}, {"status", static_cast<qint64>(st)}});
@@ -299,9 +299,12 @@ void rpc_server::wire_session_events(managed* m) {
     connect(s, &api::debug_breakpoint_removed, this, [this, tag](quint64 a, quint32 st) {
         broadcast_event(tag, QStringLiteral("debug_breakpoint_removed"), {{"address", hex(a)}, {"status", static_cast<qint64>(st)}});
     });
+    connect(s, &api::debug_watchpoint_changed, this, [this, tag](quint64 a, quint32 mode, quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_watchpoint"), {{"address", hex(a)}, {"mode", static_cast<qint64>(mode)}, {"status", static_cast<qint64>(st)}});
+    });
     connect(s, &api::debug_thread_stopped, this,
             [this, tag](quint64 tid, quint64 a, quint32 reason) {
-        broadcast_event(tag, QStringLiteral("debug_stopped"), {{"thread", hex(tid)}, {"address", hex(a)}, {"reason", static_cast<qint64>(reason)}});
+        broadcast_event(tag, QStringLiteral("debug_stopped"), {{"thread", hex(tid)}, {"address", hex(a)}, {"reason", static_cast<qint64>(reason)}, {"reason_name", QString::fromLatin1(opentm::tm_core::dbgp::stop_reason_name(reason))}});
     });
     connect(s, &api::debug_running_changed, this, [this, tag](bool running) {
         broadcast_event(tag, QStringLiteral("debug_running"), {{"running", running}});
@@ -689,6 +692,29 @@ void rpc_server::register_methods() {
                     return ack("requested", true);
                 });
         }
+
+        add("debug.set_watchpoint", true, true, true,
+            "Stop before the 8 aligned bytes around `address` are accessed. `access` is write (default), read or access. There is only one.",
+            [ack, hex_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                namespace dbgp = opentm::tm_core::dbgp;
+                bool ok = false;
+                const auto address = hex_arg(p, "address", &ok);
+                if (!ok) { err = QStringLiteral("address required, as hex"); return {}; }
+                const auto access = p.value("access").toString(QStringLiteral("write"));
+                quint32 mode = 0;
+                if (access == QLatin1String("write"))       mode = dbgp::watch_write;
+                else if (access == QLatin1String("read"))   mode = dbgp::watch_read;
+                else if (access == QLatin1String("access")) mode = dbgp::watch_access;
+                else { err = QStringLiteral("access must be write, read or access"); return {}; }
+                m->session->debug_set_watchpoint(address, mode);
+                return ack("requested", true);
+            });
+
+        add("debug.clear_watchpoint", true, true, true, "Remove the watchpoint.",
+            [ack](managed* m, const QJsonObject&, QString&) -> QJsonObject {
+                m->session->debug_clear_watchpoint();
+                return ack("requested", true);
+            });
 
         add("debug.resume", true, true, true, "Continue the given threads.",
             [ack, hex_list_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {

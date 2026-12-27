@@ -14,6 +14,8 @@ namespace opentm::tm_ui {
 namespace {
 
 constexpr std::uint16_t kCatDbgp = 0x0200;
+// replies carry this on every console, also on a DEX where requests go out with 0x00100000
+constexpr std::uint32_t kReplySb = 0x02100000;
 
 } // namespace
 
@@ -105,6 +107,11 @@ void debug_controller::forget_state() {
     reported_events_.clear();
     spu_groups_.clear();
     spu_resume_owed_ = false;
+    watch_address_ = 0;
+    watch_mode_ = 0;
+    watch_hit_.reset();
+    watch_pass_.reset();
+    watch_lifted_ = false;
     set_running(false);
 }
 
@@ -174,9 +181,65 @@ void debug_controller::clear_breakpoint(quint64 address) {
     send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, body, pending{kind::clear_breakpoint, address, 0, 0});
 }
 
+void debug_controller::set_watchpoint(quint64 address, quint32 mode) {
+    using namespace opentm::tm_core;
+    if (!dbgp::is_watch_mode(mode)) return;
+    const auto base = dbgp::watch_base(address);
+    const auto body = dbgp::build_watchpoint_body(base, mode);
+    send_dbgp(dbgshl::cmd::set_data_watchpoint, body, pending{kind::set_watchpoint, base, 0, mode});
+}
+
+void debug_controller::clear_watchpoint() {
+    if (watch_mode_ == 0) return;
+    send_watchpoint(opentm::tm_core::dbgp::watch_off, kind::clear_watchpoint);
+    // forgotten right away, so that a stop arriving before the reply does not switch it on again
+    watch_mode_ = 0;
+    watch_lifted_ = false;
+}
+
+void debug_controller::send_watchpoint(std::uint32_t mode, kind what) {
+    using namespace opentm::tm_core;
+    send_dbgp(dbgshl::cmd::set_data_watchpoint, dbgp::build_watchpoint_body(watch_address_, mode), pending{what, watch_address_, 0, mode});
+}
+
+void debug_controller::rearm_watchpoint() {
+    if (!watch_lifted_) return;
+    watch_lifted_ = false;
+    if (watch_mode_ != 0) send_watchpoint(watch_mode_, kind::toggle_watchpoint);
+}
+
+// Runs the one instruction the watchpoint stopped at, with the watchpoint off and
+// the other threads held. on_stop_event then continues with then_resume.
+bool debug_controller::pass_watchpoint(const QList<quint64>& then_resume) {
+    using namespace opentm::tm_core;
+    if (watch_mode_ == 0 || !watch_hit_) return false;
+    const auto hit = *watch_hit_;
+    watch_hit_.reset();
+
+    // a load or store never branches
+    const std::uint64_t landing = hit.address + 4;
+    if (!breakpoints_.contains(landing)) {
+        if (send_dbgp(dbgshl::cmd::step_ppu_thread, dbgp::build_step_body(landing, hit.thread_id), pending{kind::step, landing, hit.thread_id, 0}) == 0) {
+            return false;
+        }
+        step_breakpoints_.insert(landing);
+    }
+    send_watchpoint(dbgp::watch_off, kind::toggle_watchpoint);
+    watch_lifted_ = true;
+    watch_pass_   = watch_pass{hit.thread_id, landing, then_resume};
+
+    const std::uint64_t one[] = {hit.thread_id};
+    if (send_dbgp(dbgshl::cmd::continue_ppu_thread, dbgp::build_thread_id_list_body(one), pending{kind::resume, 0, hit.thread_id, 0}) != 0) {
+        set_running(true);
+    }
+    return true;
+}
+
 void debug_controller::resume(QList<quint64> thread_ids) {
     using namespace opentm::tm_core;
     if (thread_ids.isEmpty()) return;
+    if (pass_watchpoint(thread_ids)) return;
+    watch_hit_.reset();
     if (spu_groups_.isEmpty()) {
         refresh_thread_list();
     }
@@ -215,6 +278,11 @@ void debug_controller::step_to_any(quint64 thread_id, QList<quint64> addresses) 
     using namespace opentm::tm_core;
     if (addresses.isEmpty()) return;
 
+    if (watch_mode_ != 0 && watch_hit_ && watch_hit_->thread_id == thread_id) {
+        send_watchpoint(dbgp::watch_off, kind::toggle_watchpoint);
+        watch_lifted_ = true;
+    }
+
     // one request per address, the same way breakpoints are set
     int planted = 0;
     for (auto address : addresses) {
@@ -237,6 +305,8 @@ void debug_controller::step_to_any(quint64 thread_id, QList<quint64> addresses) 
     auto resume_ids = halted_threads_;
     if (resume_ids.isEmpty()) resume_ids.append(thread_id);
     if (!resume_ids.contains(thread_id)) resume_ids.append(thread_id);
+    // once it runs, the thread is no longer at the access it was stopped at
+    if (watch_hit_ && resume_ids.contains(watch_hit_->thread_id)) watch_hit_.reset();
 
     const std::vector<std::uint64_t> ids(resume_ids.begin(), resume_ids.end());
     const auto cont = dbgp::build_thread_id_list_body(ids);
@@ -313,8 +383,24 @@ void debug_controller::on_stop_event(const opentm::tm_core::dbgp::response& r) {
         return;
     }
 
-    set_running(false);
-    emit log_message(QStringLiteral("    >> stop event: thread 0x%1 at 0x%2 reason 0x%3").arg(ev->thread_id, 0, 16).arg(ev->address, 0, 16).arg(ev->reason, 0, 16));
+    if (pid_ != 0 && r.process_id != pid_) {
+        emit log_message(QStringLiteral("    -- process 0x%1 stopped (%2), but the debugger is on 0x%3").arg(r.process_id, 0, 16).arg(QString::fromLatin1(dbgp::stop_reason_name(ev->reason))).arg(pid_, 0, 16));
+        return;
+    }
+
+    rearm_watchpoint();
+    const auto pass = watch_pass_;
+    watch_pass_.reset();
+    const bool passed = pass && ev->reason == dbgp::stop_reason_breakpoint && ev->thread_id == pass->thread_id
+                        && ev->address == pass->landing && !breakpoints_.contains(ev->address);
+
+    if (!passed) {
+        set_running(false);
+        emit log_message(QStringLiteral("    >> stop event: thread 0x%1 at 0x%2 reason 0x%3 (%4)").arg(ev->thread_id, 0, 16).arg(ev->address, 0, 16).arg(ev->reason, 0, 16).arg(QString::fromLatin1(dbgp::stop_reason_name(ev->reason))));
+        if (ev->reason == dbgp::stop_reason_alignment) {
+            emit log_message(QStringLiteral("    -- the access was to 0x%1").arg(ev->fault_address, 0, 16));
+        }
+    }
 
     // a step plants a breakpoint at every place the thread could land, so clear all of them, not just the one that fired
     // the rest r live traps
@@ -327,13 +413,20 @@ void debug_controller::on_stop_event(const opentm::tm_core::dbgp::response& r) {
         emit log_message(QStringLiteral("    <- cleared %1 step breakpoint(s)").arg(planted.size()));
     }
 
+    if (passed) {
+        // only our own detour past the watchpoint, nobody asked for this stop
+        resume(pass->threads);
+        return;
+    }
+    if (ev->reason == dbgp::stop_reason_watchpoint) watch_hit_ = watch_hit{ev->thread_id, ev->address};
+
     emit thread_stopped(ev->thread_id, ev->address, ev->reason);
 }
 
 void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
     using namespace opentm::tm_core;
     if (f.category != kCatDbgp) return;
-    if (!session_ || f.session_b != session_->dbgshl_sb()) return;
+    if (!session_ || f.session_b != kReplySb) return;
     if (f.payload.size() < dbgp::response_header_size) return;
     if ((std::to_integer<std::uint8_t>(f.payload[0]) & 0x80) == 0) return;
 
@@ -378,6 +471,21 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         break;
     case kind::clear_step_breakpoint:
         break;
+    case kind::set_watchpoint:
+        if (r->result_code == 0) {
+            watch_address_ = p.address;
+            watch_mode_    = p.group;
+        }
+        emit watchpoint_changed(p.address, p.group, r->result_code);
+        break;
+    case kind::clear_watchpoint:
+        emit watchpoint_changed(p.address, 0, r->result_code);
+        break;
+    case kind::toggle_watchpoint:
+        if (r->result_code != 0) {
+            emit log_message(QStringLiteral("    !! could not switch the watchpoint at 0x%1 (0x%2)").arg(p.address, 0, 16).arg(r->result_code, 8, 16, QChar('0')));
+        }
+        break;
     case kind::spu_resume:
         emit log_message(r->result_code == 0 ? QStringLiteral("    >> SPU group 0x%1 running").arg(p.address, 0, 16) : QStringLiteral("    !! SPU group 0x%1 would not continue (0x%2)").arg(p.address, 0, 16).arg(r->result_code, 8, 16, QChar('0')));
         break;
@@ -406,6 +514,8 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         if (r->result_code != 0) {
             emit log_message(QStringLiteral("    !! continue refused (0x%1)").arg(r->result_code, 8, 16, QChar('0')));
             set_running(false);
+            watch_pass_.reset();
+            rearm_watchpoint();
             const auto stale = step_breakpoints_;
             step_breakpoints_.clear();
             for (auto address : stale) {

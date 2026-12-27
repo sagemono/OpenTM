@@ -18,6 +18,7 @@
 #include <vector>
 
 class QAction;
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -60,6 +61,7 @@ public slots:
     void on_registers_ready(quint64 thread_id, opentm::tm_core::dbgp::ppu_registers regs);
     void on_breakpoint_added(quint64 address, quint32 status);
     void on_breakpoint_removed(quint64 address, quint32 status);
+    void on_watchpoint_changed(quint64 address, quint32 mode, quint32 status);
     void on_thread_stopped(quint64 thread_id, quint64 address, quint32 reason);
     void on_running_changed(bool running);
     void on_halt_finished(quint32 status);
@@ -75,6 +77,8 @@ signals:
     void gpr_write_requested(quint64 thread_id, unsigned index, quint64 value);
     void breakpoint_add_requested(quint64 address);
     void breakpoint_clear_requested(quint64 address);
+    void watchpoint_set_requested(quint64 address, quint32 mode);
+    void watchpoint_clear_requested();
     void resume_requested(QList<quint64> thread_ids);
     void halt_requested(QList<quint64> thread_ids);
     void step_requested(quint64 thread_id, QList<quint64> addresses);
@@ -100,6 +104,7 @@ private:
     void remove_selected_breakpoint();
     void remove_all_breakpoints();
     void clear_typed_breakpoint();
+    void set_typed_watchpoint();
     void breakpoint_activated();
     void request_callstack();
     void show_callstack(quint64 base, const QByteArray& stack);
@@ -128,6 +133,8 @@ private:
     bool    stopped_   = false;
     bool    supported_ = true;
     QSet<quint64> breakpoints_;
+    quint64 watch_address_ = 0;
+    quint32 watch_mode_ = 0;   // 0 = none
     QList<quint64> all_threads_;
     bool    auto_halted_ = false;
     int     halt_settle_retries_ = 0;
@@ -155,6 +162,8 @@ private:
     QTreeWidget*    memory_view_  = nullptr;
     QTreeWidget*    bp_view_      = nullptr;
     QLineEdit*      bp_edit_      = nullptr;
+    QLineEdit*      watch_edit_   = nullptr;
+    QComboBox*      watch_access_ = nullptr;
     QLineEdit*      memory_edit_  = nullptr;
     QLabel*         status_       = nullptr;
     QPushButton*    resume_btn_   = nullptr;

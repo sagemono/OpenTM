@@ -352,6 +352,8 @@ void debugger_window::wire_session() {
     connect(d, &debugger_panel::gpr_write_requested,        s, &session_api::debug_write_gpr);
     connect(d, &debugger_panel::breakpoint_add_requested,   s, &session_api::debug_set_breakpoint);
     connect(d, &debugger_panel::breakpoint_clear_requested, s, &session_api::debug_clear_breakpoint);
+    connect(d, &debugger_panel::watchpoint_set_requested,   s, &session_api::debug_set_watchpoint);
+    connect(d, &debugger_panel::watchpoint_clear_requested, s, &session_api::debug_clear_watchpoint);
     connect(d, &debugger_panel::resume_requested,           s, &session_api::debug_resume);
     connect(d, &debugger_panel::halt_requested,             s, &session_api::debug_halt);
     connect(d, &debugger_panel::step_requested,             s, &session_api::debug_step_to);
@@ -364,6 +366,7 @@ void debugger_window::wire_session() {
     connect(s, &session_api::debug_registers_ready,    d, &debugger_panel::on_registers_ready);
     connect(s, &session_api::debug_breakpoint_added,   d, &debugger_panel::on_breakpoint_added);
     connect(s, &session_api::debug_breakpoint_removed, d, &debugger_panel::on_breakpoint_removed);
+    connect(s, &session_api::debug_watchpoint_changed, d, &debugger_panel::on_watchpoint_changed);
     connect(s, &session_api::debug_thread_stopped,     d, &debugger_panel::on_thread_stopped);
     connect(s, &session_api::debug_running_changed,    d, &debugger_panel::on_running_changed);
     connect(s, &session_api::debug_halt_finished,      d, &debugger_panel::on_halt_finished);

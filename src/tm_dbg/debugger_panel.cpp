@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <QSplitter>
 #include <QStringList>
+#include <QComboBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
@@ -197,6 +198,24 @@ void debugger_panel::build_ui() {
     bp_bar->addWidget(bp_clear_at);
     bp_layout->addLayout(bp_bar);
 
+    auto* watch_bar = new QHBoxLayout;
+    watch_bar->addWidget(new QLabel(tr("Watch 8 bytes at"), bp_page));
+    watch_edit_ = new QLineEdit(bp_page);
+    watch_edit_->setPlaceholderText(QStringLiteral("0xd0100000"));
+    watch_edit_->setMaximumWidth(140);
+    watch_bar->addWidget(watch_edit_);
+    watch_access_ = new QComboBox(bp_page);
+    watch_access_->addItem(tr("write"), opentm::tm_core::dbgp::watch_write);
+    watch_access_->addItem(tr("read"), opentm::tm_core::dbgp::watch_read);
+    watch_access_->addItem(tr("read or write"), opentm::tm_core::dbgp::watch_access);
+    watch_bar->addWidget(watch_access_);
+    auto* watch_set = new QPushButton(tr("Set Watchpoint"), bp_page);
+    watch_bar->addWidget(watch_set);
+    watch_bar->addStretch(1);
+    bp_layout->addLayout(watch_bar);
+    connect(watch_set, &QPushButton::clicked, this, &debugger_panel::set_typed_watchpoint);
+    connect(watch_edit_, &QLineEdit::returnPressed, this, &debugger_panel::set_typed_watchpoint);
+
     add_pane(tr("Breakpoints"), QStringLiteral("pane_breakpoints"), bp_page,
              Qt::BottomDockWidgetArea);
 
@@ -242,12 +261,23 @@ void debugger_panel::refresh_breakpoints() {
         item->setText(0, hex64(address));
         item->setText(1, symbol_for(address));
     }
+    if (watch_mode_ != 0) {
+        auto* item = new QTreeWidgetItem(bp_view_);
+        item->setData(0, Qt::UserRole, QVariant::fromValue<qulonglong>(watch_address_));
+        item->setData(1, Qt::UserRole, true);
+        item->setText(0, hex64(watch_address_));
+        item->setText(1, tr("watchpoint, %1").arg(watch_access_->itemText(watch_access_->findData(watch_mode_))));
+    }
     for (int c = 0; c < bp_view_->columnCount(); ++c) bp_view_->resizeColumnToContents(c);
 }
 
 void debugger_panel::remove_selected_breakpoint() {
     const auto* item = bp_view_->currentItem();
     if (!item) return;
+    if (item->data(1, Qt::UserRole).toBool()) {
+        emit watchpoint_clear_requested();
+        return;
+    }
     bool ok = false;
     const auto address = item->data(0, Qt::UserRole).toULongLong(&ok);
     if (ok && address != 0) emit breakpoint_clear_requested(address);
@@ -256,6 +286,31 @@ void debugger_panel::remove_selected_breakpoint() {
 void debugger_panel::remove_all_breakpoints() {
     const auto all = breakpoints_;
     for (auto address : all) emit breakpoint_clear_requested(address);
+    if (watch_mode_ != 0) emit watchpoint_clear_requested();
+}
+
+void debugger_panel::set_typed_watchpoint() {
+    auto text = watch_edit_->text().trimmed();
+    if (text.isEmpty()) return;
+    if (text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) text = text.mid(2);
+    bool ok = false;
+    const auto address = text.toULongLong(&ok, 16);
+    if (!ok) {
+        emit log_message(tr("!! debugger: '%1' is not a hex address").arg(watch_edit_->text()));
+        return;
+    }
+    emit watchpoint_set_requested(address, watch_access_->currentData().toUInt());
+    watch_edit_->clear();
+}
+
+void debugger_panel::on_watchpoint_changed(quint64 address, quint32 mode, quint32 status) {
+    if (status != 0) {
+        emit log_message(tr("    !! debugger: watchpoint at %1 refused (0x%2)").arg(hex64(address)).arg(status, 8, 16, QChar('0')));
+        if (mode != 0) return;   // the one before it is still there
+    }
+    watch_address_ = address;
+    watch_mode_    = mode;
+    refresh_breakpoints();
 }
 
 void debugger_panel::clear_typed_breakpoint() {
@@ -278,7 +333,13 @@ void debugger_panel::breakpoint_activated() {
     if (!item) return;
     bool ok = false;
     const auto address = item->data(0, Qt::UserRole).toULongLong(&ok);
-    if (ok && address != 0) show_code_at(address);
+    if (!ok || address == 0) return;
+    if (item->data(1, Qt::UserRole).toBool()) {
+        memory_edit_->setText(hex64(address));
+        go_to_memory();
+        return;
+    }
+    show_code_at(address);
 }
 
 void debugger_panel::append_log_line(const QString& line) {
@@ -610,8 +671,9 @@ std::optional<quint64> debugger_panel::step_destination(quint64 pc, bool over) c
 
     using indirect = opentm::tm_core::ppc_insn::indirect;
     if (!have_regs_) return std::nullopt;
-    if (here->through == indirect::via_lr)  return regs_.lr;
-    if (here->through == indirect::via_ctr) return regs_.ctr;
+    namespace dbgp = opentm::tm_core::dbgp;
+    if (here->through == indirect::via_lr && regs_.has_spr(dbgp::spr_lr))   return regs_.lr;
+    if (here->through == indirect::via_ctr && regs_.has_spr(dbgp::spr_ctr)) return regs_.ctr;
     return std::nullopt;
 }
 
@@ -675,7 +737,7 @@ void debugger_panel::do_halt() {
 }
 
 void debugger_panel::on_thread_stopped(quint64 thread_id, quint64 address, quint32 reason) {
-    if (step_from_ != 0 && address == step_from_) {
+    if (step_from_ != 0 && address == step_from_ && reason == opentm::tm_core::dbgp::stop_reason_breakpoint) {
         step_from_ = 0;
         emit log_message(tr("!! a breakpoint at %1 stops the thread as soon as it starts, so the step cannot move. Removing it - set it again if you want it.").arg(hex64(address)));
         breakpoints_.remove(address);
@@ -689,7 +751,7 @@ void debugger_panel::on_thread_stopped(quint64 thread_id, quint64 address, quint
     stopped_   = true;
     running_   = false;
 
-    emit log_message(tr("    ** debugger: thread %1 stopped at %2 (reason 0x%3)").arg(hex_short(thread_id), hex64(address)).arg(reason, 0, 16));
+    emit log_message(tr("    ** debugger: thread %1 stopped at %2: %3").arg(hex_short(thread_id), hex64(address), QString::fromLatin1(opentm::tm_core::dbgp::stop_reason_name(reason))));
 
     emit registers_requested(thread_id);
     show_code_at(address);
@@ -718,8 +780,8 @@ void debugger_panel::on_registers_ready(quint64 thread_id, opentm::tm_core::dbgp
     have_regs_ = true;
     show_registers(regs);
 
-    if (regs.pc > 0xffffffffull) {
-        emit log_message(tr("!! debugger: thread %1 returned pc=%2, which is not an address. It is probably not halted - Resume still works.").arg(hex_short(thread_id), hex64(regs.pc)));
+    if (!regs.has_spr(opentm::tm_core::dbgp::spr_pc)) {
+        emit log_message(tr("!! debugger: thread %1 came without a pc. It is probably not halted - Resume still works.").arg(hex_short(thread_id)));
         have_regs_ = false;
         refresh_actions();
         return;
@@ -752,10 +814,23 @@ void debugger_panel::show_registers(const opentm::tm_core::dbgp::ppu_registers& 
         regs_view_->setItem(row, 1, v);
     };
 
+    // the console leaves these out while the thread waits in a system call
+    auto missing = [this](int row, const QString& name) {
+        auto* v = new QTableWidgetItem(tr("not available"));
+        v->setToolTip(tr("The console does not deliver this register while the thread waits in a system call"));
+        regs_view_->setItem(row, 0, new QTableWidgetItem(name));
+        regs_view_->setItem(row, 1, v);
+    };
+    namespace dbgp = opentm::tm_core::dbgp;
+    auto put_spr = [&](int row, const QString& name, quint64 value, int width, std::uint16_t bit) {
+        if (regs.has_spr(bit)) put(row, name, value, width);
+        else                   missing(row, name);
+    };
+
     int row = 0;
     put(row, QStringLiteral("pc"),  regs.pc,  16); ++row;
-    put(row, QStringLiteral("lr"),  regs.lr,  16); ++row;
-    put(row, QStringLiteral("ctr"), regs.ctr, 16); ++row;
+    put_spr(row, QStringLiteral("lr"),  regs.lr,  16, dbgp::spr_lr);  ++row;
+    put_spr(row, QStringLiteral("ctr"), regs.ctr, 16, dbgp::spr_ctr); ++row;
     put(row, QStringLiteral("cr"),  regs.cr,   8);
     if (auto* item = regs_view_->item(row, 1)) item->setToolTip(decode_cr(regs.cr));
     ++row;
@@ -766,10 +841,12 @@ void debugger_panel::show_registers(const opentm::tm_core::dbgp::ppu_registers& 
         regs_view_->setItem(row, 1, v);
         ++row;
     }
-    put(row, QStringLiteral("xer"),   regs.xer,  16); ++row;
-    put(row, QStringLiteral("fpscr"), regs.fpscr, 8); ++row;
+    put_spr(row, QStringLiteral("xer"),   regs.xer,  16, dbgp::spr_xer);  ++row;
+    put_spr(row, QStringLiteral("fpscr"), regs.fpscr, 8, dbgp::spr_fpscr); ++row;
     for (std::size_t i = 0; i < opentm::tm_core::dbgp::ppu_gpr_count; ++i, ++row) {
-        put(row, QStringLiteral("r%1").arg(i), regs.gpr[i], 16);
+        const auto name = QStringLiteral("r%1").arg(i);
+        if (regs.has_gpr(i)) put(row, name, regs.gpr[i], 16);
+        else                 missing(row, name);
     }
     regs_view_->resizeColumnToContents(0);
 }
@@ -778,7 +855,7 @@ void debugger_panel::edit_register(int row, int) {
     const int first_gpr = 7;
     if (row < first_gpr || !have_regs_) return;
     const auto index = static_cast<unsigned>(row - first_gpr);
-    if (index >= opentm::tm_core::dbgp::ppu_gpr_count) return;
+    if (!regs_.has_gpr(index)) return;
 
     bool ok = false;
     const auto current = QStringLiteral("%1").arg(regs_.gpr[index], 16, 16, QChar('0'));
@@ -910,6 +987,8 @@ void debugger_panel::release_process() {
 
     for (auto address : breakpoints_) emit breakpoint_clear_requested(address);
     breakpoints_.clear();
+    if (watch_mode_ != 0) emit watchpoint_clear_requested();
+    watch_mode_ = 0;
 
     const auto ids = process_threads();
     if (!ids.isEmpty()) {
@@ -936,6 +1015,7 @@ void debugger_panel::on_session_invalidated() {
     reported_thread_ = 0;
     reported_state_  = 0xffffffffu;
     breakpoints_.clear();
+    watch_mode_ = 0;
     refresh_breakpoints();
     insns_.clear();
     code_.clear();

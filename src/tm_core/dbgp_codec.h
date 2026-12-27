@@ -272,8 +272,22 @@ inline constexpr std::size_t ppu_registers_prologue = 8 + 28;
 inline constexpr std::size_t ppu_special_offset =
     ppu_registers_prologue + (ppu_gpr_count + ppu_fpr_count) * 8;
 
+// bits of the special register mask, in the order the values are sent
+inline constexpr std::uint16_t spr_pc    = 0x01u;
+inline constexpr std::uint16_t spr_cr    = 0x02u;
+inline constexpr std::uint16_t spr_lr    = 0x04u;
+inline constexpr std::uint16_t spr_ctr   = 0x08u;
+inline constexpr std::uint16_t spr_xer   = 0x10u;
+inline constexpr std::uint16_t spr_fpscr = 0x20u;
+
+// The console only sends the registers it can deliver. A thread that waits in a
+// system call comes without r0, lr, ctr and xer, and with result 0xffffffff
+// although the rest is valid - so go by the masks, not by the result.
 struct ppu_registers {
     std::uint64_t thread_id = 0;
+    std::uint32_t gpr_mask = 0;
+    std::uint32_t fpr_mask = 0;
+    std::uint16_t spr_mask = 0;
     std::array<std::uint64_t, ppu_gpr_count> gpr{};
     std::array<std::uint64_t, ppu_fpr_count> fpr{};
     std::uint64_t pc  = 0;
@@ -282,6 +296,9 @@ struct ppu_registers {
     std::uint64_t ctr = 0;
     std::uint64_t xer = 0;
     std::uint32_t fpscr = 0;
+
+    constexpr bool has_gpr(std::size_t i) const noexcept { return i < ppu_gpr_count && ((gpr_mask >> i) & 1u) != 0; }
+    constexpr bool has_spr(std::uint16_t bit) const noexcept { return (spr_mask & bit) != 0; }
 };
 std::optional<ppu_registers> parse_ppu_registers(const response& r);
 
@@ -318,12 +335,24 @@ std::vector<std::byte> build_write_ppu_registers_body(
 std::vector<std::byte> build_write_ppu_gpr_body(
     std::uint64_t thread_id, unsigned index, std::uint64_t value);
 
+// set_data_watchpoint (0x20000a): one u64, the address with the mode in its low
+// three bits. There is one watchpoint and it covers 8 bytes.
+inline constexpr std::uint32_t watch_off    = 4u;
+inline constexpr std::uint32_t watch_read   = 5u;
+inline constexpr std::uint32_t watch_write  = 6u;
+inline constexpr std::uint32_t watch_access = 7u;
+
+constexpr std::uint64_t watch_base(std::uint64_t address) noexcept { return address & ~std::uint64_t{7}; }
+constexpr bool is_watch_mode(std::uint32_t mode) noexcept { return mode >= watch_read && mode <= watch_access; }
+std::vector<std::byte> build_watchpoint_body(std::uint64_t address, std::uint32_t mode);
+
 // stop_event (0x80000b00)
 struct stop_event {
     std::uint32_t reason    = 0;
     std::uint64_t thread_id = 0;
     std::uint64_t address   = 0;
     std::uint64_t stack_pointer = 0;
+    std::uint64_t fault_address = 0;   // alignment errors only
     std::uint32_t spu_group  = 0;
     std::uint32_t spu_thread = 0;
 };
@@ -332,17 +361,23 @@ constexpr bool is_spu_event(std::uint32_t reason) noexcept {
     return reason == 0x30u || reason == 0x32u || reason == 0x33u;
 }
 inline constexpr std::uint32_t stop_reason_breakpoint = 0x10u;  // 37 byte body
+inline constexpr std::uint32_t stop_reason_alignment  = 0x12u;  // own layout, see parse_stop_event
+inline constexpr std::uint32_t stop_reason_bad_access = 0x16u;
+inline constexpr std::uint32_t stop_reason_watchpoint = 0x19u;  // before the access happens
 inline constexpr std::uint32_t stop_reason_halted     = 0x1au;  // 37 byte body
+inline constexpr std::uint32_t stop_reason_start      = 0x1bu;  // loaded for debugging, at its first instruction
 inline constexpr std::uint32_t event_thread           = 0x20u;  // 17 byte body
 inline constexpr std::uint32_t event_spu_image        = 0x30u;  // path string
 inline constexpr std::uint32_t event_spu_ids          = 0x32u;
 inline constexpr std::uint32_t event_spu_short        = 0x33u;
 inline constexpr std::uint32_t event_unknown_40       = 0x40u;
 
-// only these two carry a thread id, address and stack pointer
+// only these carry a thread id, address and stack pointer
 constexpr bool is_ppu_thread_stop(std::uint32_t reason) noexcept {
-    return reason == stop_reason_breakpoint || reason == stop_reason_halted;
+    return reason == stop_reason_breakpoint || reason == stop_reason_alignment || reason == stop_reason_bad_access
+        || reason == stop_reason_watchpoint || reason == stop_reason_halted || reason == stop_reason_start;
 }
+const char* stop_reason_name(std::uint32_t reason) noexcept;
 std::optional<stop_event> parse_stop_event(const response& r);
 
 } // namespace opentm::tm_core::dbgp

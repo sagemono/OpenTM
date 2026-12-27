@@ -78,6 +78,8 @@ public:
     virtual void debug_write_gpr(quint64 /*thread_id*/, unsigned /*index*/, quint64 /*value*/) {}
     virtual void debug_set_breakpoint(quint64 /*address*/) {}
     virtual void debug_clear_breakpoint(quint64 /*address*/) {}
+    virtual void debug_set_watchpoint(quint64 /*address*/, quint32 /*mode*/) {}   // dbgp::watch_*
+    virtual void debug_clear_watchpoint() {}
     virtual void debug_resume(QList<quint64> /*thread_ids*/) {}
     virtual void debug_halt(QList<quint64> /*thread_ids*/) {}
     virtual void debug_step_to(quint64 /*thread_id*/, QList<quint64> /*addresses*/) {}
@@ -132,6 +134,7 @@ signals:
     void debug_registers_written(quint64 thread_id, quint32 status);
     void debug_breakpoint_added(quint64 address, quint32 status);
     void debug_breakpoint_removed(quint64 address, quint32 status);
+    void debug_watchpoint_changed(quint64 address, quint32 mode, quint32 status);   // mode 0 = removed
     void debug_thread_stopped(quint64 thread_id, quint64 address, quint32 reason);
     void debug_running_changed(bool running);
     void debug_halt_finished(quint32 status);

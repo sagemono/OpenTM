@@ -198,6 +198,14 @@ TEST_CASE("debugger primitives match the captured frames", "[dbgp]") {
     }
 }
 
+namespace {
+// the masks a reply repeats before the values: everything asked for, everything delivered
+void select_all(std::vector<std::uint8_t>& raw) {
+    for (std::size_t i = 8; i < 36; ++i) raw[i] = 0xff;
+    raw[24] = 0x00; raw[26] = 0x00; raw[27] = 0x7f;
+}
+} // namespace
+
 TEST_CASE("breakpoints, stepping and the stop event", "[dbgp]") {
     using namespace opentm::tm_core::dbgp;
 
@@ -257,6 +265,7 @@ TEST_CASE("breakpoints, stepping and the stop event", "[dbgp]") {
         response r;
         std::vector<std::uint8_t> raw;
         raw.resize(ppu_special_offset, 0);
+        select_all(raw);
         for (auto b : {0x00,0x00,0x00,0x00,0x00,0x03,0xb0,0xc4, // pc
                        0x82,0x00,0x40,0x42, // cr
                        0x00,0x00,0x00,0x00,0x00,0x03,0x90,0xf8,   // lr, straight after cr
@@ -282,6 +291,7 @@ TEST_CASE("breakpoints, stepping and the stop event", "[dbgp]") {
         response r;
         std::vector<std::uint8_t> raw;
         raw.resize(ppu_special_offset, 0);
+        select_all(raw);
         for (auto b : {0x00,0x00,0x00,0x00,0x00,0x01,0x06,0xfc,
                        0x22,0x00,0x00,0x22,
                        0x00,0x00,0x00,0x00,0x00,0x01,0x04,0xd8,
@@ -300,10 +310,40 @@ TEST_CASE("breakpoints, stepping and the stop event", "[dbgp]") {
 
     SECTION("a short reply still yields the GPRs it did carry") {
         response r;
-        r.payload.resize(ppu_registers_prologue + 32 * 8, std::byte{0});
+        std::vector<std::uint8_t> raw;
+        raw.resize(ppu_registers_prologue + 32 * 8, 0);
+        select_all(raw);
+        for (auto b : raw) r.payload.push_back(std::byte{b});
         const auto regs = parse_ppu_registers(r);
         REQUIRE(regs.has_value());
+        CHECK(regs->gpr_mask == 0xffffffffu);
+        CHECK(regs->fpr_mask == 0);
+        CHECK(regs->spr_mask == 0);
         CHECK(regs->pc == 0);
+    }
+
+    SECTION("registers that were not delivered do not shift the rest") {
+        // a thread waiting in a system call on a DEX console: r0, lr, ctr and xer
+        // are left out and the result is 0xffffffff, but the rest is good
+        response r;
+        r.result_code = 0xffffffffu;
+        r.payload = from_hex("0000000001000080 ffffffff fffffffe ffffffff ffffffff 00ff 0063 ffffffff ffffffff"
+                             "00000000d0010ba0 000000000004ac00");
+        r.payload.resize(ppu_registers_prologue + (31 + 32) * 8, std::byte{0});
+        for (auto b : from_hex("00000000000112cc 22000022 00000000 00000000")) r.payload.push_back(b);
+
+        const auto regs = parse_ppu_registers(r);
+        REQUIRE(regs.has_value());
+        CHECK_FALSE(regs->has_gpr(0));
+        CHECK(regs->gpr[1] == 0xd0010ba0);
+        CHECK(regs->gpr[2] == 0x0004ac00);
+        CHECK(regs->pc == 0x000112cc);
+        CHECK(regs->cr == 0x22000022);
+        CHECK(regs->has_spr(spr_pc));
+        CHECK(regs->has_spr(spr_fpscr));
+        CHECK_FALSE(regs->has_spr(spr_lr));
+        CHECK_FALSE(regs->has_spr(spr_ctr));
+        CHECK_FALSE(regs->has_spr(spr_xer));
     }
 }
 
@@ -481,4 +521,52 @@ TEST_CASE("SPU events name the group they belong to", "[dbgp]") {
         CHECK(ev->spu_group == 0);
         CHECK(ev->address   == 0x0002e118);
     }
+}
+
+TEST_CASE("crashes, watchpoints and the program start are thread stops too", "[dbgp]") {
+    using namespace opentm::tm_core::dbgp;
+
+    auto event = [](const char* hex) {
+        response r;
+        r.payload = from_hex(hex);
+        return parse_stop_event(r);
+    };
+
+    SECTION("a watchpoint, from a DEX console") {
+        const auto ev = event("00000019 0000000001000080 00000000 00000000000129f8 00000000d0010be0");
+        REQUIRE(ev.has_value());
+        CHECK(ev->reason == stop_reason_watchpoint);
+        CHECK(is_ppu_thread_stop(ev->reason));
+        CHECK(ev->thread_id == 0x01000080);
+        CHECK(ev->address == 0x000129f8);
+    }
+
+    SECTION("a program loaded for debugging stops at its start, from a DEX console") {
+        const auto ev = event("0000001b 0000000001000080 00000000 0000000010060000 00000000d0010f90");
+        REQUIRE(ev.has_value());
+        CHECK(is_ppu_thread_stop(ev->reason));
+        CHECK(ev->address == 0x10060000);
+    }
+
+    SECTION("a bad access has the same layout") {
+        const auto ev = event("00000016 0000000001000080 00000000 0000000000012474 00000000d0010be0");
+        REQUIRE(ev.has_value());
+        CHECK(is_ppu_thread_stop(ev->reason));
+        CHECK(ev->address == 0x00012474);
+    }
+
+    SECTION("an alignment error has the accessed address in between") {
+        const auto ev = event("00000012 0000000001000080 00000000 0000000002200000 00000000c0001006 0000000000012474 00000000d0010be0");
+        REQUIRE(ev.has_value());
+        CHECK(is_ppu_thread_stop(ev->reason));
+        CHECK(ev->fault_address == 0xc0001006);
+        CHECK(ev->address == 0x00012474);
+        CHECK(ev->stack_pointer == 0xd0010be0);
+    }
+}
+
+TEST_CASE("the watchpoint request is the aligned address plus the mode", "[dbgp]") {
+    using namespace opentm::tm_core::dbgp;
+    CHECK(build_watchpoint_body(0x0004b13c, watch_write) == from_hex("000000000004b13e"));
+    CHECK(build_watchpoint_body(0x0004b138, watch_off)   == from_hex("000000000004b13c"));
 }

@@ -406,30 +406,45 @@ std::vector<std::byte> build_read_ppu_registers_request_body(
 
 std::optional<ppu_registers> parse_ppu_registers(const response& r) {
     const auto p = payload_view(r);
-    if (p.size() < ppu_registers_prologue + ppu_gpr_count * 8) return std::nullopt;
+    const auto ack = parse_ppu_register_ack(r);
+    if (!ack) return std::nullopt;
+
     ppu_registers out;
     out.thread_id = read_be_u64(p, 0);
+
+    // registers that were not delivered take no space, so each value starts
+    // where the previous one ended
+    std::size_t at = ppu_registers_prologue;
+    const auto next = [&](std::size_t width, std::uint64_t& value) {
+        if (at + width > p.size()) return false;
+        value = width == 8 ? read_be_u64(p, at) : read_be_u32(p, at);
+        at += width;
+        return true;
+    };
+
     for (std::size_t i = 0; i < ppu_gpr_count; ++i) {
-        out.gpr[i] = read_be_u64(p, ppu_registers_prologue + i * 8);
+        if (((ack->gpr_accepted >> i) & 1u) == 0) continue;
+        if (!next(8, out.gpr[i])) return out;
+        out.gpr_mask |= 1u << i;
     }
-
-    const std::size_t fpr_at = ppu_registers_prologue + ppu_gpr_count * 8;
-    if (p.size() < fpr_at + ppu_fpr_count * 8) return out;
     for (std::size_t i = 0; i < ppu_fpr_count; ++i) {
-        out.fpr[i] = read_be_u64(p, fpr_at + i * 8);
+        if (((ack->fpr_accepted >> i) & 1u) == 0) continue;
+        if (!next(8, out.fpr[i])) return out;
+        out.fpr_mask |= 1u << i;
     }
 
-    // pc, cr, then lr and ctr - cr is a u32 and lr follows it immediately, with
-    // no padding between them
-    if (p.size() < ppu_special_offset + 0x1c) return out;
-    out.pc  = read_be_u64(p, ppu_special_offset + 0x00);
-    out.cr  = read_be_u32(p, ppu_special_offset + 0x08);
-    out.lr  = read_be_u64(p, ppu_special_offset + 0x0c);
-    out.ctr = read_be_u64(p, ppu_special_offset + 0x14);
-    if (p.size() >= ppu_special_offset + 0x28) {
-        out.xer   = read_be_u64(p, ppu_special_offset + 0x1c);
-        out.fpscr = read_be_u32(p, ppu_special_offset + 0x24);
+    std::uint64_t cr = 0, fpscr = 0;
+    const struct { std::uint16_t bit; std::size_t width; std::uint64_t* value; } specials[] = {
+        {spr_pc, 8, &out.pc}, {spr_cr, 4, &cr},       {spr_lr, 8, &out.lr},
+        {spr_ctr, 8, &out.ctr}, {spr_xer, 8, &out.xer}, {spr_fpscr, 4, &fpscr},
+    };
+    for (const auto& s : specials) {
+        if ((ack->spr_accepted & s.bit) == 0) continue;
+        if (!next(s.width, *s.value)) break;
+        out.spr_mask |= s.bit;
     }
+    out.cr    = static_cast<std::uint32_t>(cr);
+    out.fpscr = static_cast<std::uint32_t>(fpscr);
     return out;
 }
 
@@ -518,6 +533,25 @@ std::vector<std::byte> build_write_ppu_gpr_body(
     return build_write_ppu_registers_body(thread_id, select, one);
 }
 
+std::vector<std::byte> build_watchpoint_body(std::uint64_t address, std::uint32_t mode) {
+    std::vector<std::byte> body;
+    body.reserve(8);
+    append_be_u64(body, watch_base(address) | (mode & 7u));
+    return body;
+}
+
+const char* stop_reason_name(std::uint32_t reason) noexcept {
+    switch (reason) {
+    case stop_reason_breakpoint: return "breakpoint";
+    case stop_reason_alignment:  return "alignment error";
+    case stop_reason_bad_access: return "invalid memory access";
+    case stop_reason_watchpoint: return "watchpoint";
+    case stop_reason_halted:     return "halted";
+    case stop_reason_start:      return "program start";
+    default:                     return "unknown";
+    }
+}
+
 std::optional<stop_event> parse_stop_event(const response& r) {
     const auto p = payload_view(r);
     if (p.size() < 4) return std::nullopt;
@@ -530,6 +564,14 @@ std::optional<stop_event> parse_stop_event(const response& r) {
         return out;
     }
     if (!is_ppu_thread_stop(out.reason) || p.size() < 32) return out;
+    if (out.reason == stop_reason_alignment) {
+        // a status word and the accessed address come before the usual pair
+        out.thread_id     = read_be_u64(p, 4);
+        out.fault_address = read_be_u64(p, 24);
+        out.address       = read_be_u64(p, 32);
+        out.stack_pointer = read_be_u64(p, 40);
+        return out;
+    }
     out.thread_id     = read_be_u64(p, 4);
     out.address       = read_be_u64(p, 16);
     out.stack_pointer = read_be_u64(p, 24);

@@ -105,6 +105,8 @@ public:
     void debug_write_gpr(quint64 tid, unsigned i, quint64 v) override { debug_.write_gpr(tid, i, v); }
     void debug_set_breakpoint(quint64 a) override                { debug_.set_breakpoint(a); }
     void debug_clear_breakpoint(quint64 a) override              { debug_.clear_breakpoint(a); }
+    void debug_set_watchpoint(quint64 a, quint32 mode) override  { debug_.set_watchpoint(a, mode); }
+    void debug_clear_watchpoint() override                       { debug_.clear_watchpoint(); }
     void debug_resume(QList<quint64> ids) override               { debug_.resume(std::move(ids)); }
     void debug_halt(QList<quint64> ids) override                 { debug_.halt(std::move(ids)); }
     void debug_step_to(quint64 tid, QList<quint64> a) override   { debug_.step_to_any(tid, std::move(a)); }

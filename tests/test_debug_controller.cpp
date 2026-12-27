@@ -148,3 +148,39 @@ TEST_CASE("a window running off the end of memory keeps what it read", "[debug_c
         CHECK(debug_controller::chunk_base(sp + window - 1) == 0xd0100f00);
     }
 }
+
+TEST_CASE("a crash stops the debugger like a breakpoint does", "[debug_controller]") {
+    session_controller session(nullptr);
+    debug_controller   dbg(nullptr, &session);
+
+    int     stops = 0;
+    quint32 got_reason = 0;
+    QObject::connect(&dbg, &debug_controller::thread_stopped, [&](quint64, quint64, quint32 r) { got_reason = r; ++stops; });
+
+    auto body = stop_body();
+    body[3] = 0x16;
+
+    SECTION("in the process being debugged") {
+        dbg.on_frame_received(dbgp_reply(opentm::tm_core::dbgshl::cmd::stop_event, 0, body));
+        CHECK(stops == 1);
+        CHECK(got_reason == opentm::tm_core::dbgp::stop_reason_bad_access);
+    }
+
+    SECTION("but not in another one") {
+        dbg.set_process(0x01000500);   // dbgp_reply answers for 0x01010200
+        dbg.on_frame_received(dbgp_reply(opentm::tm_core::dbgshl::cmd::stop_event, 0, body));
+        CHECK(stops == 0);
+    }
+}
+
+TEST_CASE("a DEX console answers with another envelope than it is asked with", "[debug_controller]") {
+    session_controller session(nullptr);
+    session.set_target_type(opentm::tm_core::target_type::cfw_dex);
+    REQUIRE(session.dbgshl_sb() == 0x00100000u);
+    debug_controller dbg(nullptr, &session);
+
+    int stops = 0;
+    QObject::connect(&dbg, &debug_controller::thread_stopped, [&](quint64, quint64, quint32) { ++stops; });
+    dbg.on_frame_received(dbgp_reply(opentm::tm_core::dbgshl::cmd::stop_event, 0, stop_body(), 0x02100000));
+    CHECK(stops == 1);
+}

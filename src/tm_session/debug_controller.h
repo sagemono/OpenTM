@@ -12,6 +12,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <optional>
 
 namespace opentm::tm_core { class tcp_connection; }
 
@@ -40,6 +41,8 @@ public:
     bool is_running() const noexcept { return running_; }
     QList<quint64> breakpoints() const;
     bool has_breakpoint(std::uint64_t address) const;
+    std::uint64_t watch_address() const noexcept { return watch_address_; }
+    std::uint32_t watch_mode() const noexcept { return watch_mode_; }   // 0 = no watchpoint
 
 public slots:
     void set_process(std::uint32_t pid);
@@ -56,6 +59,10 @@ public slots:
 
     void set_breakpoint(quint64 address);
     void clear_breakpoint(quint64 address);
+
+    // there is one watchpoint and it covers the 8 aligned bytes around the address
+    void set_watchpoint(quint64 address, quint32 mode);
+    void clear_watchpoint();
 
     void resume(QList<quint64> thread_ids);
     void halt(QList<quint64> thread_ids);
@@ -75,6 +82,7 @@ signals:
     void registers_written(quint64 thread_id, quint32 status);
     void breakpoint_added(quint64 address, quint32 status);
     void breakpoint_removed(quint64 address, quint32 status);
+    void watchpoint_changed(quint64 address, quint32 mode, quint32 status);   // mode 0 = removed
     void thread_stopped(quint64 thread_id, quint64 address, quint32 reason);
     void running_changed(bool running);
     void halt_finished(quint32 status);
@@ -89,6 +97,9 @@ private:
         set_breakpoint,
         clear_breakpoint,
         clear_step_breakpoint,
+        set_watchpoint,
+        clear_watchpoint,
+        toggle_watchpoint,
         attach,
         thread_list,
         spu_resume,
@@ -118,6 +129,9 @@ private:
     void on_memory_chunk(const opentm::tm_core::dbgp::response& r, const pending& p);
     void on_stop_event(const opentm::tm_core::dbgp::response& r);
     void finish_read_group(std::uint32_t group);
+    void send_watchpoint(std::uint32_t mode, kind what);
+    void rearm_watchpoint();
+    bool pass_watchpoint(const QList<quint64>& then_resume);
 
     opentm::tm_core::tcp_connection* connection_ = nullptr;
     session_controller*              session_    = nullptr;
@@ -137,6 +151,24 @@ private:
     bool                             spu_resume_owed_ = false;
     // step breakpoints are ours, not the users and they are cleared on the stop[
     QSet<quint64>                    step_breakpoints_;
+
+    std::uint64_t                    watch_address_ = 0;
+    std::uint32_t                    watch_mode_    = 0;
+    // a watchpoint stops before the access, so going on hits it again. it has to
+    // be off while that one instruction runs
+    struct watch_hit {
+        std::uint64_t thread_id = 0;
+        std::uint64_t address   = 0;
+    };
+    std::optional<watch_hit>         watch_hit_;
+    bool                             watch_lifted_ = false;
+    // set while a resume is getting past the watchpoint: where it lands, and what to continue then
+    struct watch_pass {
+        std::uint64_t  thread_id = 0;
+        std::uint64_t  landing   = 0;
+        QList<quint64> threads;
+    };
+    std::optional<watch_pass>        watch_pass_;
 };
 
 } // namespace opentm::tm_ui
