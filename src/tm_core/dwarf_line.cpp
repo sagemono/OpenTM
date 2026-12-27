@@ -134,11 +134,22 @@ bool line_table::parse_section(std::span<const std::byte> section, std::string* 
         return false;
     }
 
-    std::sort(rows_.begin(), rows_.end(),
-              [](const source_location& a, const source_location& b) {
-                  if (a.address != b.address) return a.address < b.address;
-                  return !a.end_of_sequence && b.end_of_sequence;
-              });
+    // a row at the address where its own sequence ends covers nothing
+    std::vector<source_location> kept;
+    kept.reserve(rows_.size());
+    for (auto& row : rows_) {
+        while (row.end_of_sequence && !kept.empty() && !kept.back().end_of_sequence && kept.back().address == row.address) kept.pop_back();
+        kept.push_back(std::move(row));
+    }
+    rows_ = std::move(kept);
+
+    // One function often starts where the sequence of the one before ends, and find() takes the last row
+    // at an address: so ends go first, and other rows stay in program order.
+    std::stable_sort(rows_.begin(), rows_.end(),
+                     [](const source_location& a, const source_location& b) {
+                         if (a.address != b.address) return a.address < b.address;
+                         return a.end_of_sequence && !b.end_of_sequence;
+                     });
     return true;
 }
 

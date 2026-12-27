@@ -209,3 +209,31 @@ TEST_CASE("a line table can be read through an ELF as well", "[dwarf]") {
     CHECK(at->line == 42);
     CHECK(at->file == "D:/C++/cellmark/src/main.cpp");
 }
+
+TEST_CASE("a function that starts where another ends keeps its first line", "[dwarf]") {
+    // as -ffunction-sections builds it: one sequence per function, in any order
+    line_unit u;
+    u.set_address(0x10210);
+    u.advance_line(19);
+    u.copy();
+    u.advance_line(1);
+    u.copy();// a second row at the same address, the later one counts
+    u.advance_pc(8);
+    u.end_sequence();
+    u.set_address(0x10200);
+    u.advance_line(9);
+    u.copy();
+    u.advance_pc(16);
+    u.advance_line(1);
+    u.copy();// covers nothing, the sequence ends here
+    u.end_sequence();
+
+    std::string err;
+    line_table lines;
+    REQUIRE(lines.parse_section(u.build("src", "main.cpp"), &err));
+    CHECK(lines.find(0x1020c)->line == 10);
+    CHECK(lines.find(0x10210)->line == 21);
+    CHECK(lines.find(0x10214)->line == 21);
+    CHECK_FALSE(lines.find(0x10218).has_value());
+    CHECK(lines.addresses_for("main.cpp", 11).empty());
+}
