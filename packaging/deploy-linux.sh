@@ -10,12 +10,14 @@ DIST="${OPENTM_DIST_DIR:-$ROOT/dist}"
 WANT_APPIMAGE=1
 WANT_TARBALL=1
 VERSION=""
+RUN_TESTS=0
 JOBS="$(command -v nproc >/dev/null 2>&1 && nproc || echo 4)"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --no-appimage) WANT_APPIMAGE=0; shift ;;
         --no-tarball)  WANT_TARBALL=0;  shift ;;
+        --test)        RUN_TESTS=1;     shift ;;
         --version)     VERSION="$2";    shift 2 ;;
         --jobs)        JOBS="$2";       shift 2 ;;
         --build-root)  BUILD_ROOT="$2"; shift 2 ;;
@@ -45,26 +47,25 @@ BUILD_DIR="$BUILD_ROOT/release-bundle"
 APPDIR="$BUILD_ROOT/AppDir"
 CACHE="$BUILD_ROOT/.deploy-tools"
 
-if [[ -z "$VERSION" ]]; then
-    if git -C "$ROOT" describe --tags --exact-match >/dev/null 2>&1; then
-        VERSION="$(git -C "$ROOT" describe --tags --exact-match | sed 's/^v//')"
-    else
-        VERSION="$(sed -n 's/^[[:space:]]*VERSION[[:space:]]\+\([0-9][^[:space:]]*\).*/\1/p' "$ROOT/CMakeLists.txt" | head -1)"
-        if git -C "$ROOT" rev-parse --short HEAD >/dev/null 2>&1; then
-            VERSION="${VERSION}+$(git -C "$ROOT" rev-parse --short HEAD)"
-        fi
-    fi
-fi
+[[ -n "$VERSION" ]] || VERSION="$("$ROOT/packaging/version.sh")"
 
 echo "[deploy] version ${VERSION}, arch ${ARCH}, jobs ${JOBS}"
+
+TESTS=OFF
+[[ "$RUN_TESTS" == "1" ]] && TESTS=ON
 
 echo "[deploy] configuring"
 cmake -S "$ROOT" -B "$BUILD_DIR" -G Ninja \
       -DCMAKE_BUILD_TYPE=Release \
-      -DOPENTM_BUILD_TESTS=OFF
+      -DOPENTM_BUILD_TESTS="$TESTS"
 
 echo "[deploy] building"
 cmake --build "$BUILD_DIR" --parallel "$JOBS"
+
+if [[ "$RUN_TESTS" == "1" ]]; then
+    echo "[deploy] testing"
+    ctest --test-dir "$BUILD_DIR" --output-on-failure --parallel "$JOBS"
+fi
 
 rm -rf "$APPDIR"
 echo "[deploy] installing to AppDir"

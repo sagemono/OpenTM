@@ -1,0 +1,101 @@
+name: Package for Windows
+# Builds, tests and packages. build.yml and release.yml call it.
+on:
+  workflow_call:
+    inputs:
+      retention-days:
+        description: How long GitHub keeps the package, 0 for the default of the repository
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # A pull request is built as merged into its target, in a commit that
+      # nobody knows: name the package after the pull request instead.
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          OPENTM_PR: ${{ github.event.pull_request.number }}
+          OPENTM_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          version="$(./packaging/version.sh)"
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: lukka/get-cmake@latest
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure
+        shell: pwsh
+        run: cmake --preset msvc-release-prebuilt-qt "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+
+      - name: Build
+        run: cmake --build --preset msvc-release-prebuilt-qt
+
+      - name: Unit tests
+        run: ctest --preset msvc-release-prebuilt-qt
+
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $version = $env:VERSION
+
+          # windeployqt has already populated bin/ with the Qt runtime as a
+          # post-build step, so the built tree is the shippable tree.
+          $stage = "dist/opentm-$version-windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse -Force build/msvc-release-prebuilt-qt/bin/* $stage
+
+          # Everything lands in bin/, including things that are not part of a
+          # release.
+          foreach ($x in 'tm_core_tests.exe', 'tm_dbg_tests.exe', 'remote_probe.exe') {
+              Remove-Item -Force (Join-Path $stage $x) -ErrorAction SilentlyContinue
+          }
+
+          foreach ($x in 'opentm_app.exe', 'opentm_cli.exe', 'opentm_dbg.exe', 'opentm_server.exe', 'opentm_tray.exe') {
+              if (-not (Test-Path (Join-Path $stage $x))) { throw "missing $x" }
+          }
+          if (-not (Test-Path (Join-Path $stage 'Qt6Core.dll'))) {
+              throw "Qt runtime was not deployed into bin/"
+          }
+
+          Compress-Archive -Path $stage -DestinationPath "dist/opentm-$version-windows-x64.zip"
+
+      - name: Smoke-test the package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -Path (Get-Item dist/*.zip).FullName -DestinationPath check
+          $bin = (Get-ChildItem check -Directory)[0].FullName
+          & "$bin/opentm_cli.exe" --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "opentm_cli exited $LASTEXITCODE" }
+          Write-Host "opentm_cli runs"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentm-windows-x64
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}

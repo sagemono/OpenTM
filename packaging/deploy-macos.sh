@@ -35,16 +35,7 @@ case "$ARCHS" in
     *)    ARCH_LABEL="$ARCHS" ;;
 esac
 
-if [[ -z "$VERSION" ]]; then
-    if git describe --tags --exact-match >/dev/null 2>&1; then
-        VERSION="$(git describe --tags --exact-match | sed 's/^v//')"
-    else
-        VERSION="$(sed -nE 's/^[[:space:]]*VERSION[[:space:]]+([0-9][^[:space:]]*).*/\1/p' CMakeLists.txt | head -1)"
-        if git rev-parse --short HEAD >/dev/null 2>&1; then
-            VERSION="${VERSION}+$(git rev-parse --short HEAD)"
-        fi
-    fi
-fi
+[[ -n "$VERSION" ]] || VERSION="$("$ROOT/packaging/version.sh")"
 
 MACDEPLOYQT="${MACDEPLOYQT:-$(command -v macdeployqt || true)}"
 if [[ -z "$MACDEPLOYQT" ]]; then

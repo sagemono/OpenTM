@@ -26,7 +26,7 @@ cmake --build --preset msvc-release-prebuilt-qt
 ctest --preset msvc-release-prebuilt-qt
 ```
 
-This is also what CI uses, so Windows release builds never wait on a Qt compile. Note that you do not need a Windows machine to produce Windows builds at all - the release workflow builds and packages them on a GitHub runner.
+This is also what CI uses, so Windows release builds never wait on a Qt compile. Note that you do not need a Windows machine to produce Windows builds at all - GitHub builds and packages them, see [Packages from GitHub](#packages-from-github).
 
 ## Linux
 
@@ -63,6 +63,12 @@ ctest --preset macos-debug
 ### Catch2
 
 No mainstream distro packages Catch2 3 yet - Fedora, Debian and Ubuntu all still ship 2.x, which the tests do not compile against. So CMake looks for a system Catch2 3, and downloads v3.9.1 during configure when it does not find one. A system copy always wins when there is one.
+
+## Packages from GitHub
+
+Each pull request and each commit on `main` is built, tested and packaged for Linux, Windows and macOS. The packages are under "Artifacts" on the page of the run (Actions > Build), for 30 days, and need a GitHub login to download. The name says what is inside: `0.0.3+1a2b3c4` is that commit on `main`, `0.0.3+pr2.1a2b3c4` is that commit of pull request 2 merged into its target. A tag `v*` makes a release, with packages that stay.
+
+`packaging/deploy-linux.sh` and `packaging/deploy-macos.sh` make the same packages locally; `--test` runs the unit tests first.
 
 ## Configure options
 

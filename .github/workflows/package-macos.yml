@@ -1,0 +1,92 @@
+name: Package for macOS
+# Builds, tests and packages. build.yml and release.yml call it.
+on:
+  workflow_call:
+    inputs:
+      retention-days:
+        description: How long GitHub keeps the package, 0 for the default of the repository
+        type: number
+        default: 0
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    # Newer Qt than the Windows job: 6.8 links the AGL framework, which the
+    # macOS 26 SDK no longer has. 6.10 is the first to support that SDK.
+    #
+    # Intel because GitHub is short of arm64 macOS runners and cancels jobs that
+    # wait 15 minutes for one (actions/runner-images#15291). The build is
+    # universal either way, but only its x86_64 half is run here.
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # A pull request is built as merged into its target, in a commit that
+      # nobody knows: name the package after the pull request instead.
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          OPENTM_PR: ${{ github.event.pull_request.number }}
+          OPENTM_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          version="$(./packaging/version.sh)"
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+      - uses: lukka/get-cmake@latest
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.3'
+          host: mac
+          target: desktop
+          arch: clang_64
+          cache: true
+
+      # Qt's own macOS binaries are universal, so one build covers Apple
+      # silicon and Intel. 13.0 is the oldest macOS Qt 6.10 supports.
+      - name: Build, test and package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./packaging/deploy-macos.sh --universal --min-macos 13.0 --test --version "$VERSION"
+
+      - name: Smoke-test the package
+        run: |
+          set -euo pipefail
+          mnt="$RUNNER_TEMP/mnt"
+          hdiutil attach dist/*.dmg -nobrowse -readonly -mountpoint "$mnt"
+          cp -R "$mnt/OpenTM.app" "$RUNNER_TEMP/"
+          hdiutil detach "$mnt"
+
+          # Nothing may be picked up from the Qt this was built with.
+          mv "$QT_ROOT_DIR" "$QT_ROOT_DIR.hidden"
+          unset QT_PLUGIN_PATH DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH
+
+          bin="$RUNNER_TEMP/OpenTM.app/Contents/MacOS"
+          codesign --verify --deep --strict "$RUNNER_TEMP/OpenTM.app"
+          "$bin/opentm_cli" --help >/dev/null
+          echo "opentm_cli runs"
+          "$bin/opentm_server" --help >/dev/null
+          echo "opentm_server runs"
+
+          "$bin/opentm_app" --standalone >gui.log 2>&1 &
+          pid=$!
+          sleep 8
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "FAIL: opentm_app exited early"; cat gui.log; exit 1
+          fi
+          kill "$pid"
+          echo "opentm_app starts"
+          mv "$QT_ROOT_DIR.hidden" "$QT_ROOT_DIR"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentm-macos-universal
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: ${{ inputs.retention-days }}
