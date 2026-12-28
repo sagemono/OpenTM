@@ -1,4 +1,5 @@
 #include "debugger_panel.h"
+#include "run_icons.h"
 #include "source_panel.h"
 
 #include <QAbstractItemView>
@@ -11,6 +12,7 @@
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QToolButton>
 #include <QShortcut>
 #include <QDockWidget>
 #include <QSettings>
@@ -86,23 +88,41 @@ void debugger_panel::build_ui() {
 
     address_edit_ = new QLineEdit(this);
     address_edit_->setPlaceholderText(tr("0x10700 or main"));
-    address_edit_->setToolTip(tr("An address in hex or the name of a function"));
+    address_edit_->setToolTip(tr("Type an address in hex or the name of a function and press Enter to see it. The program does not move."));
     address_edit_->setMaximumWidth(180);
     bar->addWidget(address_edit_);
 
-    auto* go = new QPushButton(tr("Go"), this);
-    bar->addWidget(go);
     bar->addSeparator();
 
-    resume_btn_    = new QPushButton(tr("Resume"), this);
-    halt_btn_      = new QPushButton(tr("Halt"), this);
-    step_into_btn_ = new QPushButton(tr("Step Into"), this);
-    step_over_btn_ = new QPushButton(tr("Step Over"), this);
-    step_out_btn_  = new QPushButton(tr("Step Out"), this);
-    bp_btn_        = new QPushButton(tr("Toggle Breakpoint"), this);
-    for (auto* b : {resume_btn_, halt_btn_, step_into_btn_, step_over_btn_, step_out_btn_, bp_btn_}) {
+    // the text is not shown, but screen readers use it
+    const auto button = [this, bar](run_icon icon, const QString& name, const QString& what, const QKeySequence& keys = {}) {
+        auto* b = new QToolButton(this);
+        b->setText(name);
+        b->setIcon(make_run_icon(icon));
+        b->setIconSize(QSize(20, 20));
+        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        b->setAutoRaise(true);
+        b->setToolTip(QStringLiteral("<b>%1</b>%2<br>%3").arg(name, keys.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(keys.toString(QKeySequence::NativeText)), what));
         bar->addWidget(b);
-    }
+        return b;
+    };
+    // for the whole program, so that it works in a pane that floats as well
+    const auto shortcut = [bar](QToolButton* b, const QKeySequence& keys) {
+        auto* s = new QShortcut(keys, bar);
+        s->setContext(Qt::ApplicationShortcut);
+        connect(s, &QShortcut::activated, b, &QToolButton::click);
+    };
+    const QKeySequence f5(Qt::Key_F5), f10(Qt::Key_F10), f11(Qt::Key_F11), shift_f11(Qt::SHIFT | Qt::Key_F11);
+    resume_btn_    = button(run_icon::resume, tr("Resume"), tr("Let the program run on"), f5);
+    halt_btn_      = button(run_icon::halt, tr("Halt"), tr("Stop the program where it is"));
+    bar->addSeparator();
+    step_over_btn_ = button(run_icon::step_over, tr("Step Over"), tr("Run to the next line, through the functions it calls"), f10);
+    step_into_btn_ = button(run_icon::step_into, tr("Step Into"), tr("Run to the next line or into a function of this one that has a source file"), f11);
+    step_out_btn_  = button(run_icon::step_out, tr("Step Out"), tr("Run until this function returns"), shift_f11);
+    shortcut(resume_btn_, f5);
+    shortcut(step_over_btn_, f10);
+    shortcut(step_into_btn_, f11);
+    shortcut(step_out_btn_, shift_f11);
     step_by_ = new QComboBox(this);
     step_by_->addItem(tr("by source line"));
     step_by_->addItem(tr("by instruction"));
@@ -112,18 +132,9 @@ void debugger_panel::build_ui() {
     bar->addWidget(new QLabel(tr(" Step "), this));
     bar->addWidget(step_by_);
 
-    // for the whole program, so that they work in a pane that floats as well
-    const auto key = [this, bar](QPushButton* b, const QKeySequence& keys, const QString& what) {
-        auto* s = new QShortcut(keys, bar);
-        s->setContext(Qt::ApplicationShortcut);
-        connect(s, &QShortcut::activated, b, &QPushButton::click);
-        b->setToolTip(QStringLiteral("%1 (%2)").arg(what, keys.toString(QKeySequence::NativeText)));
-    };
-    key(resume_btn_,    Qt::Key_F5,                tr("Let the program run on"));
-    key(step_over_btn_, Qt::Key_F10,               tr("Run to the next line, through the functions it calls"));
-    key(step_into_btn_, Qt::Key_F11,               tr("Run to the next line or into a function of this one that has a source file"));
-    key(step_out_btn_,  Qt::SHIFT | Qt::Key_F11,   tr("Run until this function returns"));
-    bp_btn_->setToolTip(tr("Set or remove a breakpoint at the selected instruction, or with F9 at the line or instruction the cursor is in"));
+    bar->addSeparator();
+    // F9 belongs to the panes, as it is for the one the cursor is in
+    bp_btn_ = button(run_icon::breakpoint, tr("Toggle Breakpoint"), tr("Set or remove a breakpoint at the selected instruction"), QKeySequence(Qt::Key_F9));
 
     auto* spacer = new QWidget(this);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -271,14 +282,13 @@ void debugger_panel::build_ui() {
     connect(memory_go, &QPushButton::clicked, this, &debugger_panel::go_to_memory);
     connect(memory_edit_, &QLineEdit::returnPressed, this, &debugger_panel::go_to_memory);
     connect(stack_view_, &QTreeWidget::itemSelectionChanged, this, &debugger_panel::stack_frame_activated);
-    connect(go, &QPushButton::clicked, this, &debugger_panel::go_to_address);
     connect(address_edit_, &QLineEdit::returnPressed, this, &debugger_panel::go_to_address);
-    connect(resume_btn_, &QPushButton::clicked, this, &debugger_panel::do_resume);
-    connect(halt_btn_, &QPushButton::clicked, this, &debugger_panel::do_halt);
-    connect(step_into_btn_, &QPushButton::clicked, this, &debugger_panel::step_into);
-    connect(step_over_btn_, &QPushButton::clicked, this, &debugger_panel::step_over);
-    connect(step_out_btn_, &QPushButton::clicked, this, &debugger_panel::step_out);
-    connect(bp_btn_, &QPushButton::clicked, this, &debugger_panel::toggle_breakpoint_here);
+    connect(resume_btn_, &QToolButton::clicked, this, &debugger_panel::do_resume);
+    connect(halt_btn_, &QToolButton::clicked, this, &debugger_panel::do_halt);
+    connect(step_into_btn_, &QToolButton::clicked, this, &debugger_panel::step_into);
+    connect(step_over_btn_, &QToolButton::clicked, this, &debugger_panel::step_over);
+    connect(step_out_btn_, &QToolButton::clicked, this, &debugger_panel::step_out);
+    connect(bp_btn_, &QToolButton::clicked, this, &debugger_panel::toggle_breakpoint_here);
     connect(code_view_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem*, int) { toggle_breakpoint_here(); });
     connect(regs_view_, &QTableWidget::cellDoubleClicked, this, &debugger_panel::edit_register);
     connect(code_view_, &QTreeWidget::itemSelectionChanged, this, &debugger_panel::refresh_actions);

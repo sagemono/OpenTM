@@ -1,0 +1,82 @@
+#include "run_icons.h"
+
+#include <QColor>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
+#include <QPolygonF>
+
+namespace opentm::tm_ui {
+
+namespace {
+
+// medium tones, to be seen on a light and on a dark toolbar
+const QColor green(0x2e, 0x9e, 0x4f);
+const QColor blue(0x2f, 0x7f, 0xd6);
+const QColor red(0xd6, 0x3a, 0x3a);
+
+// on a field of 24 by 24
+void draw(QPainter& p, run_icon what) {
+    const auto shape = [&p](const QColor& c) { p.setPen(Qt::NoPen); p.setBrush(c); };
+    const auto line  = [&p](const QColor& c) { p.setPen(QPen(c, 2.6, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin)); p.setBrush(Qt::NoBrush); };
+
+    switch (what) {
+    case run_icon::resume:
+        shape(green);
+        p.drawPolygon(QPolygonF{{6, 3.5}, {20, 12}, {6, 20.5}});
+        break;
+    case run_icon::halt:
+        shape(blue);
+        p.drawRoundedRect(QRectF(5.5, 4, 4.5, 16), 1, 1);
+        p.drawRoundedRect(QRectF(14, 4, 4.5, 16), 1, 1);
+        break;
+    case run_icon::step_over: {
+        line(blue);
+        QPainterPath arc;
+        arc.moveTo(3, 13);
+        arc.cubicTo(4.5, 4.5, 15, 3, 18.5, 9.5);
+        p.drawPath(arc);
+        shape(blue);
+        p.drawPolygon(QPolygonF{{21.5, 5.5}, {21.5, 14}, {13.5, 12}});
+        p.drawEllipse(QPointF(11, 18.5), 2.8, 2.8);
+        break;
+    }
+    case run_icon::step_into:
+        line(blue);
+        p.drawLine(QPointF(12, 2), QPointF(12, 9));
+        shape(blue);
+        p.drawPolygon(QPolygonF{{6.5, 8}, {17.5, 8}, {12, 14}});
+        p.drawEllipse(QPointF(12, 18.5), 2.8, 2.8);
+        break;
+    case run_icon::step_out:
+        line(blue);
+        p.drawLine(QPointF(12, 7), QPointF(12, 14));
+        shape(blue);
+        p.drawPolygon(QPolygonF{{6.5, 8}, {17.5, 8}, {12, 2}});
+        p.drawEllipse(QPointF(12, 18.5), 2.8, 2.8);
+        break;
+    case run_icon::breakpoint:
+        shape(red);
+        p.drawEllipse(QPointF(12, 12), 7.5, 7.5);
+        break;
+    }
+}
+
+} // namespace
+
+QIcon make_run_icon(run_icon what) {
+    QIcon icon;
+    for (int size : {16, 20, 24, 32, 40, 48, 64}) {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter p(&pixmap);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.scale(size / 24.0, size / 24.0);
+        draw(p, what);
+        p.end();
+        icon.addPixmap(pixmap);
+    }
+    return icon;
+}
+
+} // namespace opentm::tm_ui
