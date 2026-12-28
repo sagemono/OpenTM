@@ -40,6 +40,7 @@ public:
     virtual void power_off() = 0;
     virtual void power_off_force() = 0;
     virtual void reset_current() = 0;
+    virtual void reset_into(int kind, int mode) = 0;   // target_record::reset_kind_t and reset_mode_t
     virtual void wake_on_lan() = 0;
     virtual void load_executable(const QString& path, const load_options& o) = 0;
     virtual void install_package(const QString& host_path) = 0;

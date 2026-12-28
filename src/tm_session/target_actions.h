@@ -33,6 +33,7 @@ public slots:
     void reset_debug();
     void reset_ssm();
     void reset_current();
+    void reset_into(int kind, int mode);
     void wake_on_lan();
     void send_load_executable(const QString& path, const load_options& opts);
     void install_package(const QString& host_path);
@@ -54,7 +55,7 @@ public:
     void request_lpar_status();
     void request_current_boot_param();
 private:
-    void send_reset_sequence(std::uint64_t boot_value,std::uint64_t boot_mask,const QString& label);
+    void send_reset_sequence(std::uint64_t boot_value,std::uint64_t boot_mask,const QString& label, int kind);
     void send_preload_handshake();
     void on_debug_agent_ready();
     void resume_pending_load();

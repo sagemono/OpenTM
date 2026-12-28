@@ -18,6 +18,7 @@ class QLabel;
 class QLineEdit;
 class QDockWidget;
 class QPlainTextEdit;
+class QToolBar;
 class QToolButton;
 
 namespace opentm::tm_ui {
@@ -34,6 +35,7 @@ public:
     // let the process run on and give the console free
     void detach();
     void load_program();
+    void reset_console();
     // resume the process rather than leaving it stopped behind 
     void closeEvent(QCloseEvent* e) override;
     // ask the session server which consoles it already has open
@@ -65,6 +67,9 @@ private:
     void finish_release();
     void finish_detach();
     void start_load(const program_to_load& program);
+    void expect_restart(const QString& program);
+    void build_reset_button(QToolBar* bar);
+    QString reset_choice_text() const;
     void load_symbols_beside(const QString& host_path);
     void ask_for_process_list();
     void try_symbols_for(const QString& kit_path);
@@ -80,8 +85,9 @@ private:
     detach_step      detach_       = detach_step::none;
     bool             detach_disconnects_ = true;
     std::optional<program_to_load> pending_load_;   // until the running process has ended
-    int              loads_        = 0;
-    QString          restarting_for_;               // the program that is loaded once the console has restarted
+    bool             restarting_   = false;         // we have reset the console and it is not back yet
+    int              restarts_     = 0;
+    QString          restarting_for_;               // the program that is loaded then, if any
     QString          self_path_;
     bool             warned_stale_ = false;
 
@@ -93,6 +99,9 @@ private:
     QToolButton*     attach_btn_  = nullptr;
     QToolButton*     detach_btn_  = nullptr;
     QToolButton*     load_btn_    = nullptr;
+    QToolButton*     reset_btn_   = nullptr;
+    int              reset_kind_  = target_record::reset_full_soft;
+    int              reset_mode_  = target_record::reset_debug_mode;
     QHash<QString, QDockWidget*> docks_;
 };
 

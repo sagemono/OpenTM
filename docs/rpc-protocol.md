@@ -154,8 +154,7 @@ The per-process calls take `pid`, accepted either as a number or as a `"0x010104
 
 `process.load`, `package.install`, `process.pause`, `process.resume`, `process.terminate`, `process.core_dump`, `target.reset`, `target.power_on`, `target.power_off`, `target.power_kill`, `target.wake_on_lan`, `settings.refresh`, `settings.apply`, `settings.commit`.
 
-`target.reset` uses the target's configured reset mode; `mode` accepts
-only `current`.
+`target.reset` uses the target's configured `reset_mode` and `reset_kind` unless the call has its own `mode` (0 debug, 1 system software, 2 release, 3 the target's boot parameters, or `current`) or `kind` (0 full soft, 1 full hard, 2 quick soft, 3 quick hard). The `options` of `process.load` take `reset_kind` and `reset_mode` as well, for `reset_target`.
 
 ## Safety
 

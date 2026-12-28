@@ -22,6 +22,7 @@ target_record populated() {
     r.file_trace_log_size   = 131072;
     r.console_cache_kb      = 2048;
     r.reset_mode         = target_record::reset_release_mode;
+    r.reset_kind         = target_record::reset_quick_soft;
     r.reset_boot_value   = 0x01;
     r.reset_boot_mask    = 0x11;
     r.reset_system_value = 0xdeadbeefcafe1234ull;
@@ -90,6 +91,7 @@ TEST_CASE("target properties survive an XML round-trip", "[props_xml]") {
     CHECK(out.file_trace_log_size == in.file_trace_log_size);
     CHECK(out.console_cache_kb == in.console_cache_kb);
     CHECK(out.reset_mode == in.reset_mode);
+    CHECK(out.reset_kind == in.reset_kind);
     CHECK(out.reset_boot_value == in.reset_boot_value);
     CHECK(out.reset_boot_mask == in.reset_boot_mask);
     CHECK(out.reset_system_value == in.reset_system_value);

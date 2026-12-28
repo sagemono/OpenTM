@@ -13,6 +13,7 @@ namespace opentm::tm_ui {
 class load_executable_dialog : public QDialog {
     Q_OBJECT
 public:
+    void describe_reset(const QString& what);   // what "Reset target" does
     struct result {
         QString path;
 

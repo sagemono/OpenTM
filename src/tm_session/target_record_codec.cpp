@@ -41,6 +41,7 @@ constexpr field<int, target_record> kInts[] = {
     {"file_trace_log_size",   &target_record::file_trace_log_size},
     {"console_cache_kb",      &target_record::console_cache_kb},
     {"reset_mode",            &target_record::reset_mode},
+    {"reset_kind",            &target_record::reset_kind},
 };
 
 constexpr field<quint64, target_record> kU64[] = {

@@ -234,8 +234,14 @@ void remote_session::set_target(const target_record& r) {
     check_server_build();   // first, so the reason is on record if the server refuses the target
     // the whole record goes over: the server drives resets, WoL and file
     // serving from its own copy, so a partial one silently loses those settings
+    QJsonObject params{{"record", target_record_to_json(r)}};
+    if (keep_server_settings_) {
+        const auto type = target_type_string(r.type);
+        params = {{"id", r.id}, {"name", r.name}, {"host", r.host}, {"port", r.port}, {"type", QString::fromLatin1(type.data(), static_cast<qsizetype>(type.size()))}};
+        if (!r.file_server_dir.isEmpty()) params["serve_dir"] = r.file_server_dir;
+    }
     const auto open = ++open_id_;
-    rpc_.call(QStringLiteral("target.open"), {{"record", target_record_to_json(r)}},
+    rpc_.call(QStringLiteral("target.open"), params,
               [this, open](bool ok, const QJsonObject& reply, const QString& err) {
         if (open != open_id_) return;   // the record was sent again meanwhile, that answer counts
         const bool connect_now = std::exchange(connect_when_open_, false);
@@ -319,6 +325,10 @@ void remote_session::power_on()        { send(QStringLiteral("target.power_on"))
 void remote_session::power_off()       { send(QStringLiteral("target.power_off")); }
 void remote_session::power_off_force() { send(QStringLiteral("target.power_kill")); }
 void remote_session::wake_on_lan()     { send(QStringLiteral("target.wake_on_lan")); }
+void remote_session::reset_into(int kind, int mode) {
+    send(QStringLiteral("target.reset"), {{"kind", kind}, {"mode", mode}});
+}
+
 void remote_session::reset_current()   {
     send(QStringLiteral("target.reset"), {{"mode", QStringLiteral("current")}});
 }

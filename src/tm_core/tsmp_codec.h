@@ -52,6 +52,8 @@ inline constexpr std::uint16_t get_cur_param  = 0x3100u;  // in effect now, repl
 inline constexpr std::uint16_t get_sys_param  = 0x3200u;  // reply 0x3201
 
 inline constexpr std::uint16_t lpar_status    = 0x2100u;  // reply 0x2101
+inline constexpr std::uint16_t lpar_reset     = 0x2106u;  // forced, takes the lpar name, reply 0x2107
+inline constexpr std::uint16_t lpar_reboot    = 0x210Au;  // graceful, takes the lpar name, reply 0x210B
 inline constexpr std::uint16_t tsm_version    = 0x0100u;  // reply 0x0101
 inline constexpr std::uint16_t get_lcnsl_mode = 0x0400u;  // logical console, reply 0x0401
 inline constexpr std::uint16_t get_showip_mode = 0x0500u; // IP display, reply 0x0501

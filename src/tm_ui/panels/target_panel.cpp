@@ -138,6 +138,7 @@ QVariant to_variant(const target_record& r) {
     m["rs_sys_mask"]    = static_cast<qulonglong>(r.reset_system_mask);
     m["rs_display"]     = r.display_reset_settings;
     m["rs_mode"]        = r.reset_mode;
+    m["rs_kind"]        = r.reset_kind;
     return m;
 }
 
@@ -222,6 +223,7 @@ target_record from_variant(const QVariant& v) {
     r.reset_system_mask     = lo_u("rs_sys_mask",  r.reset_system_mask);
     r.display_reset_settings= lo_b("rs_display",   r.display_reset_settings);
     r.reset_mode            = static_cast<int>(lo_u("rs_mode", r.reset_mode));
+    r.reset_kind            = static_cast<int>(lo_u("rs_kind", r.reset_kind));
     return r;
 }
 
@@ -525,6 +527,15 @@ void target_panel::set_reset_mode_for_current(int mode) {
     QPersistentModelIndex idx;
     if (!current_target(cur, &idx)) return;
     cur.reset_mode = mode;
+    set_target_row(idx, cur);
+    save_targets();
+}
+
+void target_panel::set_reset_kind_for_current(int kind) {
+    target_record cur;
+    QPersistentModelIndex idx;
+    if (!current_target(cur, &idx)) return;
+    cur.reset_kind = kind;
     set_target_row(idx, cur);
     save_targets();
 }

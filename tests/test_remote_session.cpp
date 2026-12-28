@@ -35,6 +35,7 @@ public:
     quint16 port() const { return port_; }
     const QStringList& methods() const { return methods_; }
     void fail_open(bool on) { fail_open_ = on; }
+    const QJsonObject& opened_with() const { return opened_with_; }
 
 private:
     void drain() {
@@ -60,7 +61,8 @@ private:
         methods_ << method;
 
         if (method == QStringLiteral("target.open")) {
-            QTimer::singleShot(120, [this, id] {
+            opened_with_ = req.value("params").toObject();
+            QTimer::singleShot(120, &server_, [this, id] {
                 if (fail_open_) {
                     reply(id, false, {}, QStringLiteral("target 'x' is already open on 10.0.0.235:8530"));
                 } else {
@@ -82,6 +84,7 @@ private:
     QStringList methods_;
     quint16     port_ = 0;
     bool        fail_open_ = false;
+    QJsonObject opened_with_;
 };
 
 void ensure_app() {
@@ -157,4 +160,26 @@ TEST_CASE("a refused target.open does not connect anyway", "[remote_session]") {
     INFO("methods seen: " << stub.methods().join(QLatin1Char(',')).toStdString());
     CHECK_FALSE(stub.methods().contains(QStringLiteral("target.connect")));
     CHECK(session.connection_state() == tm_core::tcp_connection::state::disconnected);
+}
+
+TEST_CASE("a program without settings of its own does not send any", "[remote_session]") {
+    ensure_app();
+    stub_server stub;
+    REQUIRE(stub.listen());
+    tm_ui::remote_session session;
+    REQUIRE(session.attach_tcp(QStringLiteral("127.0.0.1"), stub.port()));
+    pump(50);
+
+    session.set_target(dex_target(1000));
+    pump(100);
+    CHECK(stub.opened_with().contains("record"));
+
+    session.keep_server_settings(true);
+    session.set_target(dex_target(1000));
+    pump(100);
+    CHECK_FALSE(stub.opened_with().contains("record"));
+    CHECK(stub.opened_with().value("id").toString() == dex_target(1000).id);
+    CHECK(stub.opened_with().value("host").toString() == dex_target(1000).host);
+    CHECK(stub.opened_with().value("port").toInt() == 1000);
+    CHECK(stub.opened_with().value("type").toString() == QStringLiteral("PS3_DBG_DEX"));
 }

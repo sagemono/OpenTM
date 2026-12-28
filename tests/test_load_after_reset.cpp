@@ -37,6 +37,7 @@ struct fake_dex {
     QTcpSocket* sock = nullptr;
     quint16     port = 0;
     std::vector<std::byte> rx;
+    std::uint32_t reset_cmd = 0, reset_bytes = 0, boot_value = 0;
     int  connections = 0, resets = 0, loads = 0;
     int  loads_before_reset = 0;
     int  down_ms = 600;
@@ -71,7 +72,7 @@ struct fake_dex {
     }
 
     void agent_up() {
-        if (std::exchange(agent_is_up, true)) return;
+        if (!sock || std::exchange(agent_is_up, true)) return;   // down again already
         namespace n = core::dbgshl::notify;
         std::vector<std::byte> p(n::event_offset + 16);
         const auto at = [&p](std::size_t o, std::uint32_t x) {
@@ -115,7 +116,12 @@ struct fake_dex {
             put(reply, 0, 16);
             send(core::deci3_direction::target_to_manager, 0x0020, 0x00ff0000, reply);
             if (cmd == 0x3100 && !agent_first) QTimer::singleShot(50, sock, [this] { agent_up(); });
-            if (cmd == 0x2006 || cmd == 0x200a) restart();
+            if (cmd == 0x3002) boot_value = get(p, 8 + 16 + 4, 4);
+            if (cmd == 0x2006 || cmd == 0x200a || cmd == 0x2106 || cmd == 0x210a) {
+                reset_cmd   = cmd;
+                reset_bytes = static_cast<std::uint32_t>(p.size()) - 8;
+                restart();
+            }
         }
     }
 };
@@ -206,4 +212,67 @@ TEST_CASE("a lost connection comes back after failed attempts", "[load_after_res
     f.console.restart();
     CHECK(wait_for([&] { return f.console.connections == 2 && f.session.is_session_ready(); }, 5000));
     CHECK(f.console.loads == 0);
+}
+
+TEST_CASE("a load resets the way it was told to, or as set for the target", "[load_after_reset]") {
+    ensure_app();
+    fixture f;
+    f.console.down_ms = 50;
+    auto r = f.session.target();
+    r.reset_kind = target_record::reset_full_hard;
+    r.reset_mode = target_record::reset_ssm_mode;
+    f.session.set_target(r);
+    load_options o;
+    o.reset_target = true;
+    SECTION("as set") {
+        f.session.load_executable(QStringLiteral("/app_home/a.self"), o);
+        REQUIRE(wait_for([&] { return f.console.loads == 1; }, 5000));
+        CHECK(f.console.reset_cmd == 0x2006);
+        CHECK(f.console.boot_value == 0x11);
+    }
+    SECTION("its own choice") {
+        o.reset_kind = target_record::reset_quick_soft;
+        o.reset_mode = target_record::reset_debug_mode;
+        f.session.load_executable(QStringLiteral("/app_home/a.self"), o);
+        REQUIRE(wait_for([&] { return f.console.loads == 1; }, 5000));
+        CHECK(f.console.reset_cmd == 0x210a);
+        CHECK(f.console.boot_value == 0x10);
+    }
+    SECTION("not into Release Mode, where nothing can be loaded") {
+        o.reset_mode = target_record::reset_release_mode;
+        f.session.load_executable(QStringLiteral("/app_home/a.self"), o);
+        wait_for([] { return false; }, 300);
+        CHECK(f.console.resets == 0);
+        CHECK(f.console.loads == 0);
+    }
+}
+
+TEST_CASE("each type of reset has its command, into any mode", "[load_after_reset]") {
+    ensure_app();
+    // as the original target manager sends them
+    struct { int kind; std::uint32_t cmd, bytes; } kinds[] = {
+        {target_record::reset_quick_soft, 0x210a, 16},
+        {target_record::reset_quick_hard, 0x2106, 16},
+        {target_record::reset_full_soft,  0x200a, 0},
+        {target_record::reset_full_hard,  0x2006, 0},
+    };
+    struct { int mode; std::uint32_t value; } modes[] = {
+        {target_record::reset_debug_mode, 0x10}, {target_record::reset_ssm_mode, 0x11}, {target_record::reset_release_mode, 0x01},
+    };
+    for (const auto& k : kinds) {
+        for (const auto& m : modes) {
+            fixture f;
+            f.console.down_ms = 50;
+            auto r = f.session.target();
+            r.reset_kind = k.kind;
+            r.reset_mode = m.mode;
+            f.session.set_target(r);
+            f.session.reset_current();
+            REQUIRE(wait_for([&] { return f.console.connections == 2 && f.session.is_session_ready(); }, 3000));
+            CHECK(f.console.resets == 1);
+            CHECK(f.console.reset_cmd == k.cmd);
+            CHECK(f.console.reset_bytes == k.bytes);
+            CHECK(f.console.boot_value == m.value);
+        }
+    }
 }

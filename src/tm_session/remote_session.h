@@ -13,6 +13,9 @@ public:
     explicit remote_session(QObject* parent = nullptr);
     ~remote_session() override;
 
+    // for a program without settings of its own: what the server has for the console stays as it is
+    void keep_server_settings(bool on) { keep_server_settings_ = on; }
+
     bool attach_tcp(const QString& host, quint16 port);
     bool attach_local(const QString& name);
     bool is_attached() const { return rpc_.is_connected(); }
@@ -37,6 +40,7 @@ public:
     void power_off() override;
     void power_off_force() override;
     void reset_current() override;
+    void reset_into(int kind, int mode) override;
     void wake_on_lan() override;
 
     void load_executable(const QString& path, const load_options& o) override;
@@ -100,6 +104,7 @@ private:
     target_record record_;
     QString       handle_;   // server-side session key, stable across renames
     bool          server_checked_ = false;
+    bool keep_server_settings_ = false;
 
     enum class open_state { none, pending, ok, failed };
     open_state    open_state_ = open_state::none;

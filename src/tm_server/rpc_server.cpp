@@ -828,15 +828,20 @@ void rpc_server::register_methods() {
             });
     }
 
-    add("target.reset", true, true, false, "Reset using the target's configured reset mode.",
+    add("target.reset", true, true, false, "Reset the target. Optional `mode` and `kind`; without them as configured for the target.",
         [ack](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
-            const auto mode = p.value("mode").toString(QStringLiteral("current"));
-            if (mode != QLatin1String("current")) {
-                err = QStringLiteral("only mode 'current' is supported; set the " "reset mode in the target's properties");
+            const auto& target = m->session->target();
+            const auto  mode = p.value("mode");
+            const auto  kind = p.value("kind");
+            const bool  as_set = mode.isUndefined() || mode.toString() == QLatin1String("current");
+            const int   into = as_set ? target.reset_mode : mode.toInt(-1);
+            const int   how  = kind.isUndefined() ? target.reset_kind : kind.toInt(-1);
+            if (into < 0 || into > 3 || how < 0 || how > 3) {
+                err = QStringLiteral("mode is 'current', 0 (debug), 1 (system software), 2 (release) or 3 (the target's own boot parameters); kind is 0 (full soft), 1 (full hard), 2 (quick soft) or 3 (quick hard)");
                 return {};
             }
-            m->session->reset_current();
-            return ack("reset", mode);
+            m->session->reset_into(how, into);
+            return ack("reset", QString::number(into));
         });
 
     add("settings.apply", true, true, true, "Transfer a host-side .SFT. Optional `size` overrides the file's own; " "follow with settings.commit and a reset.",

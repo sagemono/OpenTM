@@ -99,6 +99,7 @@ QByteArray target_properties_to_xml(const target_record& r) {
     w.writeAttribute(QStringLiteral("Port"), hex32(r.port));
     w.writeAttribute(QStringLiteral("Mac"), r.mac);
     w.writeAttribute(QStringLiteral("EventsToLog"), r.events_to_log);
+    w.writeAttribute(QStringLiteral("ResetKind"), hex32(static_cast<quint32>(r.reset_kind)));   // the original has no known field for it
     w.writeAttribute(QStringLiteral("ConsoleCacheKB"), hex32(static_cast<quint32>(r.console_cache_kb)));
 
     w.writeStartElement(QStringLiteral("Timeouts"));
@@ -189,6 +190,7 @@ bool target_properties_from_xml(const QByteArray& xml, target_record& out, QStri
             at.str("EventsToLog", out.events_to_log);
             at.num("Port", out.port);
             at.num("ConsoleCacheKB", out.console_cache_kb);
+            at.num("ResetKind", out.reset_kind);
             if (at.a.hasAttribute(QLatin1String("Type"))) {
                 const auto s = at.a.value(QLatin1String("Type")).toString().toStdString();
                 if (const auto t = opentm::tm_core::target_type_from_string(s)) {

@@ -328,4 +328,8 @@ load_executable_dialog::result load_executable_dialog::selection() const {
     return r;
 }
 
+void load_executable_dialog::describe_reset(const QString& what) {
+    reset_check_->setText(tr("&Reset target: %1").arg(what));
+}
+
 } // namespace opentm::tm_ui

@@ -40,6 +40,7 @@ public:
     void power_off() override       { when_ready([this] { user_disconnected_ = true; actions_.power_off(); }); }
     void power_off_force() override { when_ready([this] { user_disconnected_ = true; actions_.power_off_force(); }); }
     void reset_current() override   { when_ready([this] { actions_.reset_current(); }); }
+    void reset_into(int kind, int mode) override { when_ready([this, kind, mode] { actions_.reset_into(kind, mode); }); }
     void wake_on_lan() override     { actions_.wake_on_lan(); }
 
     void load_executable(const QString& path, const load_options& o) override {

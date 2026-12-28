@@ -19,10 +19,14 @@
 #include <QDockWidget>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QAction>
+#include <QActionGroup>
 #include <QComboBox>
 #include <QVariantMap>
 #include <QJsonArray>
 #include <QLineEdit>
+#include <tm_session/remote_session.h>
+#include <tm_session/reset_choice.h>
 #include <tm_session/rpc_client.h>
 #include <QMenu>
 #include <QMenuBar>
@@ -98,6 +102,7 @@ void debugger_window::build_ui() {
     connect(detach_btn_, &QToolButton::clicked, this, &debugger_window::detach);
     connect(load_btn_, &QToolButton::clicked, this, &debugger_window::load_program);
 
+    build_reset_button(bar);
     auto* symbols_btn = button(run_icon::symbols, tr("Symbols..."), tr("Load function names from the .elf or the .self it was built into"));
     connect(symbols_btn, &QToolButton::clicked, this, [this] {
         const auto path = QFileDialog::getOpenFileName(
@@ -142,6 +147,7 @@ void debugger_window::refresh_buttons() {
     attach_btn_->setEnabled(idle);
     detach_btn_->setEnabled(idle && session_);
     load_btn_->setEnabled(idle && session_ && ready_ && !pending_load_);
+    reset_btn_->setEnabled(idle && session_ && ready_ && !pending_load_);
 }
 
 void debugger_window::closeEvent(QCloseEvent* e) {
@@ -386,6 +392,7 @@ void debugger_window::drop_session() {
     pid_ = 0;
     detach_ = detach_step::none;
     pending_load_.reset();
+    restarting_ = false;
     restarting_for_.clear();
     panel_->set_run_to_main(false);
     panel_->on_session_invalidated();
@@ -429,6 +436,7 @@ void debugger_window::attach() {
         break;
     }
 
+    if (auto* remote = qobject_cast<remote_session*>(session_)) remote->keep_server_settings(true);
     wire_session();
     session_->set_target(target_);
     session_->connect_to_target();
@@ -536,6 +544,7 @@ void debugger_window::load_program() {
 
     load_executable_dialog dlg(target_.file_server_dir, target_.home_dir, this);
     dlg.force_debugging();
+    dlg.describe_reset(reset_choice_text());
     if (dlg.exec() != QDialog::Accepted) return;
     const auto r = dlg.selection();
     if (!still_there()) {
@@ -543,6 +552,11 @@ void debugger_window::load_program() {
         return;
     }
     if (r.path.isEmpty()) return;
+    if (r.reset_target && reset_mode_ == target_record::reset_release_mode) {
+        append_log(tr("!! not loaded: the console has no debug agent in Release Mode. Choose another mode at the reset button."));
+        set_state(tr("not loaded, Release Mode cannot debug"));
+        return;
+    }
     if (!r.is_device_path && !QFileInfo(r.path).isFile()) {
         append_log(tr("!! there is no file '%1'").arg(r.path));
         set_state(tr("not loaded, no such file"));
@@ -558,6 +572,8 @@ void debugger_window::load_program() {
     p.options.cmdline             = r.cmdline;
     p.options.home_dir            = r.home_dir;
     p.options.reset_target        = r.reset_target;
+    p.options.reset_kind          = reset_kind_;
+    p.options.reset_mode          = reset_mode_;
     p.options.clear_streams       = r.clear_streams;
     p.options.enable_debug_module = true;
     p.options.disable_ppu_debug   = false;
@@ -599,18 +615,88 @@ void debugger_window::start_load(const program_to_load& p) {
     if (!p.on_console) load_symbols_beside(p.path);
     panel_->set_run_to_main(p.run_to_main);
     const auto name = QFileInfo(p.path).fileName();
-    restarting_for_ = p.options.reset_target ? name : QString();
     set_state(p.options.reset_target ? tr("restarting the console, then loading %1...").arg(name) : tr("loading %1...").arg(name));
     session_->load_executable(p.path, p.options);
 
-    if (restarting_for_.isEmpty()) return;
-    // the session gives the load up after 120 s
-    QTimer::singleShot(restart_limit_ms, session_, [this, load = ++loads_] {
-        if (load != loads_ || restarting_for_.isEmpty()) return;
-        append_log(tr("!! the console did not come back in time, %1 is not loaded").arg(std::exchange(restarting_for_, QString())));
+    if (p.options.reset_target) expect_restart(name);
+}
+
+void debugger_window::expect_restart(const QString& program) {
+    restarting_     = true;
+    restarting_for_ = program;
+    // the session gives a load up after 120 s
+    QTimer::singleShot(restart_limit_ms, session_, [this, restart = ++restarts_] {
+        if (restart != restarts_ || !restarting_) return;
+        restarting_ = false;
+        append_log(restarting_for_.isEmpty() ? tr("!! the console did not come back in time") : tr("!! the console did not come back in time, %1 is not loaded").arg(restarting_for_));
+        restarting_for_.clear();
         panel_->set_run_to_main(false);
         set_state(ready_ ? tr("not loaded") : tr("not connected to %1").arg(format_target_address(target_.host, target_.port)));
     });
+}
+
+void debugger_window::build_reset_button(QToolBar* bar) {
+    QSettings settings;
+    reset_kind_ = settings.value(QStringLiteral("debugger/reset_kind"), reset_kind_).toInt();
+    reset_mode_ = settings.value(QStringLiteral("debugger/reset_mode"), reset_mode_).toInt();
+    if (std::find(std::begin(reset_kinds), std::end(reset_kinds), reset_kind_) == std::end(reset_kinds)) reset_kind_ = target_record::reset_full_soft;
+    if (std::find(std::begin(reset_modes), std::end(reset_modes), reset_mode_) == std::end(reset_modes)) reset_mode_ = target_record::reset_debug_mode;
+
+    reset_btn_ = new QToolButton(this);
+    reset_btn_->setText(tr("Reset"));
+    reset_btn_->setIcon(make_run_icon(run_icon::reset));
+    reset_btn_->setIconSize(QSize(20, 20));
+    reset_btn_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    reset_btn_->setAutoRaise(true);
+    reset_btn_->setPopupMode(QToolButton::MenuButtonPopup);
+
+    const auto show_choice = [this] {
+        reset_btn_->setToolTip(QStringLiteral("<b>%1</b><br>%2<br>%3").arg(tr("Reset"), reset_choice_text(), tr("Restart the console. \"Reset target\" of Load uses the same choice.")));
+    };
+    auto* menu = new QMenu(reset_btn_);
+    menu->setToolTipsVisible(true);
+    const auto add = [this, menu, show_choice](QActionGroup* group, const QString& name, const QString& hint, int value, int* chosen, const QString& key) {
+        auto* a = menu->addAction(name);
+        a->setCheckable(true);
+        a->setChecked(value == *chosen);
+        if (!hint.isEmpty()) a->setToolTip(hint);
+        group->addAction(a);
+        connect(a, &QAction::triggered, this, [value, chosen, key, show_choice] {
+            *chosen = value;
+            QSettings().setValue(key, value);
+            show_choice();
+        });
+    };
+    menu->addSection(tr("Reset Type"));
+    auto* kinds = new QActionGroup(menu);
+    for (const int k : reset_kinds) add(kinds, reset_kind_name(k), reset_kind_hint(k), k, &reset_kind_, QStringLiteral("debugger/reset_kind"));
+    menu->addSection(tr("Reset Mode"));
+    auto* modes = new QActionGroup(menu);
+    for (const int m : reset_modes) {
+        add(modes, reset_mode_name(m), m == target_record::reset_release_mode ? tr("Without the debug agent: nothing can be loaded or debugged") : QString(), m, &reset_mode_, QStringLiteral("debugger/reset_mode"));
+    }
+    reset_btn_->setMenu(menu);
+    show_choice();
+    bar->addWidget(reset_btn_);
+    connect(reset_btn_, &QToolButton::clicked, this, &debugger_window::reset_console);
+}
+
+QString debugger_window::reset_choice_text() const {
+    return QStringLiteral("%1, %2").arg(reset_kind_name(reset_kind_), reset_mode_name(reset_mode_));
+}
+
+void debugger_window::reset_console() {
+    if (!session_ || !ready_ || detach_ != detach_step::none || pending_load_) return;
+    if (pid_ != 0) {
+        const QPointer<session_api> before = session_;
+        const auto running = self_path_.isEmpty() ? tr("process 0x%1").arg(pid_, 0, 16) : self_path_;
+        const auto answer = QMessageBox::question(this, tr("Reset"), tr("%1 is still running. A reset ends it.\n\nRestart the console?").arg(running), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
+        if (answer != QMessageBox::Yes || !before || before != session_ || !ready_ || detach_ != detach_step::none) return;
+    }
+    append_log(tr("-- %1, %2").arg(reset_kind_name(reset_kind_), reset_mode_name(reset_mode_)));
+    set_state(tr("restarting the console..."));
+    expect_restart({});
+    session_->reset_into(reset_kind_, reset_mode_);
 }
 
 void debugger_window::load_symbols_beside(const QString& host_path) {
@@ -724,7 +810,12 @@ void debugger_window::wire_session() {
 
     connect(s, &session_api::session_ready, this, [this](std::uint16_t, std::uint16_t) {
         ready_ = true;
+        const bool back = std::exchange(restarting_, !restarting_for_.isEmpty()) && restarting_for_.isEmpty();
         refresh_buttons();
+        if (back && reset_mode_ == target_record::reset_release_mode) {
+            set_state(tr("connected, but there is no debug agent in Release Mode"));
+            return;
+        }
         set_state(tr("session ready, looking for a process"));
         ask_for_process_list();
     });
@@ -738,6 +829,7 @@ void debugger_window::wire_session() {
         refresh_buttons();
     });
     connect(s, &session_api::load_ext_reply, this, [this](std::uint32_t status) {
+        restarting_ = false;
         restarting_for_.clear();
         append_log(tr("-- load: %1").arg(load_reply_text(status)));
         if (status == 0) return;
@@ -758,8 +850,8 @@ void debugger_window::wire_session() {
         pending_load_.reset();
         panel_->on_session_invalidated();
         refresh_buttons();
-        if (!restarting_for_.isEmpty()) {
-            set_state(tr("the console restarts, %1 is loaded when it is back").arg(restarting_for_));
+        if (restarting_) {
+            set_state(restarting_for_.isEmpty() ? tr("the console restarts...") : tr("the console restarts, %1 is loaded when it is back").arg(restarting_for_));
             return;
         }
         panel_->set_run_to_main(false);
@@ -772,7 +864,7 @@ void debugger_window::wire_session() {
         set_state(tr("%1 owned by another connection").arg(name));
     });
     connect(s, &session_api::target_went_down, this, [this](const QString& why) {
-        if (!restarting_for_.isEmpty()) return;
+        if (restarting_) return;
         set_state(tr("target down: %1").arg(why));
     });
 }

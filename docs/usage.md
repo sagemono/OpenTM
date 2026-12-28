@@ -56,6 +56,15 @@ Nothing is copied to the console. `--serve` exposes a host directory as `/app_ho
 
 `--reset` combined with `--load` reboots first and holds the load until the debug agent is back, rather than firing it at a console on its way down.
 
+The Reset button of the target manager and of the debugger has a drop-down with the type of reset and the mode the console comes up in. "Reset target" in the load dialog uses the same choice. The target manager keeps it per target, the debugger for itself.
+
+| type | what restarts |
+| --- | --- |
+| Quick Reset (Soft / Hard) | the game system, after a shutdown / at once |
+| Full Reset (Soft / Hard) | the whole console, after a shutdown / at once |
+
+Nothing can be loaded or debugged in Release Mode, so a load with a reset into it is refused.
+
 The run ends when the console's own output matches `--pass-on` or `--fail-on`, not after a fixed wait. `--wait-agent` holds the other actions until the debug agent is up - after a power on, say - and `--run-timeout` bounds the whole thing.
 
 ### The exit code reports the operation, not the connection

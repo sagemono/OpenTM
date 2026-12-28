@@ -95,6 +95,17 @@ void draw(QPainter& p, run_icon what) {
         p.drawPath(folder.subtracted(start));
         break;
     }
+    case run_icon::reset: {
+        line(blue);
+        QPainterPath arc;
+        const QRectF circle(4.5, 4.5, 15, 15);
+        arc.arcMoveTo(circle, 20);
+        arc.arcTo(circle, 20, -300);
+        p.drawPath(arc);
+        shape(blue);
+        p.drawPolygon(QPolygonF{{13, 0.2}, {13, 9}, {19, 4.6}});
+        break;
+    }
     case run_icon::symbols: {   // { }
         p.setPen(QPen(blue, 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);

@@ -41,6 +41,7 @@ public slots:
     void export_properties();
     void resolve_mac_for_current();
     void set_reset_mode_for_current(int mode);
+    void set_reset_kind_for_current(int kind);
     void remove_target();
 
 signals:
