@@ -755,7 +755,10 @@ void debugger_window::wire_session() {
     connect(d, &debugger_panel::threads_requested,          s, &session_api::refresh_threads);
     connect(s, &session_api::tty_stream_text,          d->tty(), &tty_panel::append);
     connect(d, &debugger_panel::modules_requested,          s, &session_api::refresh_modules);
-    connect(s, &session_api::modules_ready,                 d, &debugger_panel::on_modules_ready);
+    // the server sends these to every client, also what another one asked about another process
+    connect(s, &session_api::modules_ready, d, [this, d](std::uint32_t pid, const QList<opentm::tm_core::dbgp::prx_info>& modules) {
+        if (pid_ != 0 && pid == pid_) d->on_modules_ready(pid, modules);
+    });
 
     connect(s, &session_api::debug_memory_ready,       d, &debugger_panel::on_memory_ready);
     connect(s, &session_api::debug_memory_read_failed, d, &debugger_panel::on_memory_read_failed);
@@ -771,7 +774,9 @@ void debugger_window::wire_session() {
         if (session_ && pid_ != 0) session_->refresh_threads(pid_);
     });
     connect(s, &session_api::session_invalidated,      d, &debugger_panel::on_session_invalidated);
-    connect(s, &session_api::threads_ready,            d, &debugger_panel::on_threads_ready);
+    connect(s, &session_api::threads_ready, d, [this, d](std::uint32_t pid, const QList<opentm::tm_core::dbgp::ppu_thread_info>& threads) {
+        if (pid_ != 0 && pid == pid_) d->on_threads_ready(pid, threads);
+    });
     connect(s, &session_api::process_list_ready, d,
             [this, s, d](QList<session_api::process_summary> processes) {
                 if (detach_ == detach_step::releasing) {

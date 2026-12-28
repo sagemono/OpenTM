@@ -55,5 +55,41 @@ target_include_directories(tm_core_tests PRIVATE
 opentm_use_build_info(tm_core_tests)
 opentm_target_speedup(tm_core_tests GUI CATCH2)
 
+# the debugger window, without a display and without a console
+add_executable(tm_dbg_tests
+    test_debugger_window.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_window.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_window.h
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_panel.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_panel.h
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/run_icons.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/run_icons.h
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/tty_panel.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/tty_panel.h
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/source_panel.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/source_panel.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.h
+)
+
+set_target_properties(tm_dbg_tests PROPERTIES AUTOMOC ON)
+
+target_link_libraries(tm_dbg_tests PRIVATE
+    tm_core
+    tm_session
+    tm_launch
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Widgets
+    Catch2::Catch2WithMain
+)
+
+target_include_directories(tm_dbg_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+)
+
+opentm_target_speedup(tm_dbg_tests GUI CATCH2)
+
 include(Catch)
 catch_discover_tests(tm_core_tests)
+catch_discover_tests(tm_dbg_tests)
