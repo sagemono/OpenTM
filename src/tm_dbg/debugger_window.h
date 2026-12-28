@@ -80,6 +80,8 @@ private:
     detach_step      detach_       = detach_step::none;
     bool             detach_disconnects_ = true;
     std::optional<program_to_load> pending_load_;   // until the running process has ended
+    int              loads_        = 0;
+    QString          restarting_for_;               // the program that is loaded once the console has restarted
     QString          self_path_;
     bool             warned_stale_ = false;
 

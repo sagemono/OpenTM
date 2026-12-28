@@ -42,6 +42,8 @@
 
 namespace opentm::tm_ui {
 
+static constexpr int restart_limit_ms = 125000;
+
 debugger_window::debugger_window(const session_backend& backend, const target_record& target, QWidget* parent) : QMainWindow(parent), backend_(backend), target_(target)
 {
     build_ui();
@@ -379,6 +381,7 @@ void debugger_window::drop_session() {
     pid_ = 0;
     detach_ = detach_step::none;
     pending_load_.reset();
+    restarting_for_.clear();
     panel_->set_run_to_main(false);
     panel_->on_session_invalidated();
     refresh_buttons();
@@ -590,8 +593,19 @@ void debugger_window::start_load(const program_to_load& p) {
     panel_->clear_symbols();   // those of the last program would name the wrong things
     if (!p.on_console) load_symbols_beside(p.path);
     panel_->set_run_to_main(p.run_to_main);
-    set_state(tr("loading %1...").arg(QFileInfo(p.path).fileName()));
+    const auto name = QFileInfo(p.path).fileName();
+    restarting_for_ = p.options.reset_target ? name : QString();
+    set_state(p.options.reset_target ? tr("restarting the console, then loading %1...").arg(name) : tr("loading %1...").arg(name));
     session_->load_executable(p.path, p.options);
+
+    if (restarting_for_.isEmpty()) return;
+    // the session gives the load up after 120 s
+    QTimer::singleShot(restart_limit_ms, session_, [this, load = ++loads_] {
+        if (load != loads_ || restarting_for_.isEmpty()) return;
+        append_log(tr("!! the console did not come back in time, %1 is not loaded").arg(std::exchange(restarting_for_, QString())));
+        panel_->set_run_to_main(false);
+        set_state(ready_ ? tr("not loaded") : tr("not connected to %1").arg(format_target_address(target_.host, target_.port)));
+    });
 }
 
 void debugger_window::load_symbols_beside(const QString& host_path) {
@@ -719,6 +733,7 @@ void debugger_window::wire_session() {
         refresh_buttons();
     });
     connect(s, &session_api::load_ext_reply, this, [this](std::uint32_t status) {
+        restarting_for_.clear();
         append_log(tr("-- load: %1").arg(load_reply_text(status)));
         if (status == 0) return;
         panel_->set_run_to_main(false);
@@ -731,8 +746,18 @@ void debugger_window::wire_session() {
             finish_detach();
             return;
         }
+        // what runs after a restart is another process, even with the same id
         ready_ = false;
+        asked_for_processes_ = false;
+        pid_ = 0;
+        pending_load_.reset();
+        panel_->on_session_invalidated();
         refresh_buttons();
+        if (!restarting_for_.isEmpty()) {
+            set_state(tr("the console restarts, %1 is loaded when it is back").arg(restarting_for_));
+            return;
+        }
+        panel_->set_run_to_main(false);
         set_state(tr("not connected to %1").arg(format_target_address(target_.host, target_.port)));
     });
     connect(s, &session_api::protocol_rejected, this,
@@ -742,6 +767,7 @@ void debugger_window::wire_session() {
         set_state(tr("%1 owned by another connection").arg(name));
     });
     connect(s, &session_api::target_went_down, this, [this](const QString& why) {
+        if (!restarting_for_.isEmpty()) return;
         set_state(tr("target down: %1").arg(why));
     });
 }

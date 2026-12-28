@@ -40,6 +40,7 @@ QByteArray reset_payload(std::uint64_t boot_value, std::uint64_t boot_mask) {
 
 target_actions::target_actions(opentm::tm_core::tcp_connection* conn, session_controller* sess, QObject* parent) : QObject(parent), connection_(conn), session_(sess) {
     connect(sess, &session_controller::debug_agent_ready, this, &target_actions::on_debug_agent_ready);
+    connect(sess, &session_controller::session_ready, this, &target_actions::resume_pending_load);
     pending_load_timeout_.setSingleShot(true);
     pending_load_timeout_.setInterval(120000);
     connect(&pending_load_timeout_, &QTimer::timeout, this, [this] {
@@ -71,6 +72,13 @@ void target_actions::drop_pending_load(const QString& why) {
 
 void target_actions::on_debug_agent_ready() {
     if (!pending_load_) return;
+    pending_load_->agent_up = true;
+    resume_pending_load();
+}
+
+// The agent can report in before the session is set up again, and the load needs both.
+void target_actions::resume_pending_load() {
+    if (!pending_load_ || !pending_load_->agent_up || !session_->is_ready()) return;
     const auto p = *pending_load_;
     pending_load_.reset();
     pending_load_timeout_.stop();
@@ -152,6 +160,7 @@ void target_actions::send_reset_sequence(std::uint64_t boot_value, std::uint64_t
     send_session_tsmp(tsmp_cmd::set_boot_param, reset_payload(boot_value, boot_mask), tr("reset %1 - set boot param (boot=0x%2)").arg(label).arg(boot_value, 0, 16));
     send_session_tsmp(tsmp_cmd::get_boot_param, reset_lpar_payload(), tr("reset %1 - read back boot param").arg(label));
     send_session_tsmp(tsmp_cmd::get_sys_param, QByteArray(), tr("reset %1 - read back system param").arg(label));
+    emit restart_requested();
     send_session_tsmp(tsmp_cmd::reboot, QByteArray(), tr("reset %1 - reboot").arg(label));
 }
 

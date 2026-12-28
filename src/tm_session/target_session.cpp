@@ -27,7 +27,20 @@ target_session::target_session(QObject* parent) : session_api(parent) {
         emit log_message(QStringLiteral("    -- reconnect attempt %1/%2 to %3:%4").arg(reconnect_attempts_).arg(kMaxReconnectAttempts).arg(record_.host).arg(record_.port));
         emit status_message(tr("Reconnecting (%1/%2)...").arg(reconnect_attempts_).arg(kMaxReconnectAttempts));
         connect_to_target();
+        attempt_timer_.start();
     });
+    // A console that is starting drops connection requests, and the system repeats them ever more slowly.
+    attempt_timer_.setSingleShot(true);
+    attempt_timer_.setInterval(kAttemptMs);
+    connect(&attempt_timer_, &QTimer::timeout, this, [this] {
+        using state = opentm::tm_core::tcp_connection::state;
+        const auto s = conn_.current_state();
+        if (s != state::tcp_connecting && s != state::awaiting_greeting) return;
+        emit log_message(QStringLiteral("    -- no answer from %1:%2").arg(record_.host).arg(record_.port));
+        conn_.disconnect_and_wait(200);
+    });
+    restart_timer_.setSingleShot(true);
+    restart_timer_.setInterval(kRestartMs);
     wire();
 }
 
@@ -125,6 +138,7 @@ void target_session::wire() {
     connect(&conn_,    &tc::state_changed,                       this, &session_api::connection_state_changed);
     connect(&conn_,    &tc::state_changed,                       this, &target_session::on_link_state);
     connect(&actions_,  &target_actions::status_message,  this, &session_api::status_message);
+    connect(&actions_,  &target_actions::restart_requested, &restart_timer_, qOverload<>(&QTimer::start));
     connect(&actions_,  &target_actions::clear_console,   this, &session_api::clear_console);
     connect(&explorer_, &file_explorer_controller::status_message, this, &session_api::status_message);
     connect(&files_,    &host_file_server::status_message, this, &session_api::status_message);
@@ -135,8 +149,10 @@ void target_session::wire() {
         emit log_message(QStringLiteral("    >> DCMP STATUS/%1").arg(QString::fromLatin1(dcmp::status_name(code))));
 
         if (dcmp::status_means_going_down(code)) {
-            user_disconnected_ = true;
-            cancel_reconnect();
+            if (!restart_timer_.isActive()) {   // it comes back from a restart
+                user_disconnected_ = true;
+                cancel_reconnect();
+            }
             emit status_message(tr("Target reported %1").arg(QString::fromLatin1(dcmp::status_name(code))));
             emit target_went_down(QString::fromLatin1(dcmp::status_name(code)));
         } else if (dcmp::status_means_coming_up(code)) {
@@ -228,6 +244,8 @@ void target_session::on_link_state(opentm::tm_core::tcp_connection::state s) {
     using state = opentm::tm_core::tcp_connection::state;
     if (s == state::ready) {
         was_established_ = true;
+        attempt_timer_.stop();
+        restart_timer_.stop();
         if (reconnect_attempts_ > 0) {
             emit log_message(QStringLiteral("    -- reconnected to %1:%2 after %3 attempt(s)").arg(record_.host).arg(record_.port).arg(reconnect_attempts_));
             emit status_message(tr("Reconnected"));
@@ -236,8 +254,9 @@ void target_session::on_link_state(opentm::tm_core::tcp_connection::state s) {
         return;
     }
     if (s == state::disconnected || s == state::error_state) {
-        // only chase links that were up and went away on their own
-        if (was_established_ && !user_disconnected_) schedule_reconnect();
+        attempt_timer_.stop();
+        // only chase links that were up and went away on their own, until they are back
+        if ((was_established_ || reconnect_attempts_ > 0) && !user_disconnected_) schedule_reconnect();
         was_established_ = false;
     }
 }
@@ -274,13 +293,14 @@ void target_session::schedule_reconnect() {
     }
     const int base = record_.timeouts.reconnect_ms > 0 ? record_.timeouts.reconnect_ms : 2000;
     // back off so a kit that stays down doesn't get hammered for 30 tries
-    const int delay = qMin(base * qMin(reconnect_attempts_, 8), 30000);
+    const int delay = restart_timer_.isActive() ? qMin(base, kRestartRetryMs) : qMin(base * qMin(reconnect_attempts_, 8), 30000);
     emit log_message(QStringLiteral("    -- link to %1:%2 lost; retrying in %3 ms").arg(record_.host).arg(record_.port).arg(delay));
     reconnect_timer_.start(delay);
 }
 
 void target_session::cancel_reconnect() {
     reconnect_timer_.stop();
+    attempt_timer_.stop();
     reconnect_attempts_ = 0;
 }
 

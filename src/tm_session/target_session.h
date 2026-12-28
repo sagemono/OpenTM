@@ -136,12 +136,17 @@ private:
     void cancel_reconnect();
 
     QTimer reconnect_timer_;
+    QTimer attempt_timer_;           // ends a reconnect attempt that gets no answer
+    QTimer restart_timer_;           // runs while a restart we asked for is under way
     QTimer process_list_timer_;
     int    reconnect_attempts_ = 0;
     bool   auto_reconnect_     = true;
     bool   user_disconnected_  = false;
     bool   was_established_    = false;
     static constexpr int kMaxReconnectAttempts = 30;
+    static constexpr int kAttemptMs = 5000;
+    static constexpr int kRestartMs = 120000;
+    static constexpr int kRestartRetryMs = 2000;
 
     opentm::tm_core::tcp_connection conn_;
     frame_dispatcher                disp_;

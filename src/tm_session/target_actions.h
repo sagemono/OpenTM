@@ -44,6 +44,7 @@ signals:
     void log_message(QString line);
     void status_message(QString text);
     void clear_console();
+    void restart_requested();
 
 private:
     
@@ -56,9 +57,10 @@ private:
     void send_reset_sequence(std::uint64_t boot_value,std::uint64_t boot_mask,const QString& label);
     void send_preload_handshake();
     void on_debug_agent_ready();
+    void resume_pending_load();
     void drop_pending_load(const QString& why);
     
-    struct pending_load { QString path; load_options opts; };
+    struct pending_load { QString path; load_options opts; bool agent_up = false; };
     std::optional<pending_load> pending_load_;
     QTimer                      pending_load_timeout_;
 
