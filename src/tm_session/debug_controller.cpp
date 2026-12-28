@@ -3,6 +3,7 @@
 #include "session_controller.h"
 
 #include <QStringList>
+#include <QTimer>
 
 #include <tm_core/dbgshl_cmd.h>
 #include <tm_core/tcp_connection.h>
@@ -16,6 +17,8 @@ namespace {
 constexpr std::uint16_t kCatDbgp = 0x0200;
 // replies carry this on every console, also on a DEX where requests go out with 0x00100000
 constexpr std::uint32_t kReplySb = 0x02100000;
+// how long one instruction may take before the other threads run as well
+constexpr int kPassAloneMs = 500;
 
 } // namespace
 
@@ -110,8 +113,11 @@ void debug_controller::forget_state() {
     watch_address_ = 0;
     watch_mode_ = 0;
     watch_hit_.reset();
-    watch_pass_.reset();
     watch_lifted_ = false;
+    lifted_breakpoint_.reset();
+    pass_.reset();
+    stopped_at_.clear();
+    clearing_.clear();
     set_running(false);
 }
 
@@ -171,14 +177,24 @@ void debug_controller::write_gpr(quint64 thread_id, unsigned index, quint64 valu
 
 void debug_controller::set_breakpoint(quint64 address) {
     using namespace opentm::tm_core;
+    clearing_.remove(address);
     const auto body = dbgp::build_breakpoint_body(address);
     send_dbgp(dbgshl::cmd::set_ppu_breakpoint, body, pending{kind::set_breakpoint, address, 0, 0});
 }
 
 void debug_controller::clear_breakpoint(quint64 address) {
     using namespace opentm::tm_core;
+    if (lifted_breakpoint_ == address) {
+        // it is off already, just do not put it back
+        lifted_breakpoint_.reset();
+        breakpoints_.remove(address);
+        emit breakpoint_removed(address, 0);
+        return;
+    }
     const auto body = dbgp::build_breakpoint_body(address);
-    send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, body, pending{kind::clear_breakpoint, address, 0, 0});
+    if (send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, body, pending{kind::clear_breakpoint, address, 0, 0}) != 0) {
+        clearing_.insert(address);
+    }
 }
 
 void debug_controller::set_watchpoint(quint64 address, quint32 mode) {
@@ -202,44 +218,191 @@ void debug_controller::send_watchpoint(std::uint32_t mode, kind what) {
     send_dbgp(dbgshl::cmd::set_data_watchpoint, dbgp::build_watchpoint_body(watch_address_, mode), pending{what, watch_address_, 0, mode});
 }
 
-void debug_controller::rearm_watchpoint() {
-    if (!watch_lifted_) return;
-    watch_lifted_ = false;
-    if (watch_mode_ != 0) send_watchpoint(watch_mode_, kind::toggle_watchpoint);
+void debug_controller::rearm() {
+    using namespace opentm::tm_core;
+    if (watch_lifted_) {
+        watch_lifted_ = false;
+        if (watch_mode_ != 0) send_watchpoint(watch_mode_, kind::toggle_watchpoint);
+    }
+    if (lifted_breakpoint_) {
+        const auto address = *lifted_breakpoint_;
+        lifted_breakpoint_.reset();
+        send_dbgp(dbgshl::cmd::set_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::toggle_breakpoint, address, 0, 1});
+    }
 }
 
-// Runs the one instruction the watchpoint stopped at, with the watchpoint off and
-// the other threads held. on_stop_event then continues with then_resume.
-bool debug_controller::pass_watchpoint(const QList<quint64>& then_resume) {
+void debug_controller::clear_step_breakpoints() {
     using namespace opentm::tm_core;
-    if (watch_mode_ == 0 || !watch_hit_) return false;
-    const auto hit = *watch_hit_;
-    watch_hit_.reset();
+    const auto planted = step_breakpoints_;
+    step_breakpoints_.clear();
+    for (auto address : planted) {
+        send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::clear_step_breakpoint, address, 0, 0});
+    }
+    if (!planted.isEmpty()) {
+        emit log_message(QStringLiteral("    <- cleared %1 step breakpoint(s)").arg(planted.size()));
+    }
+}
 
-    // a load or store never branches
-    const std::uint64_t landing = hit.address + 4;
-    if (!breakpoints_.contains(landing)) {
-        if (send_dbgp(dbgshl::cmd::step_ppu_thread, dbgp::build_step_body(landing, hit.thread_id), pending{kind::step, landing, hit.thread_id, 0}) == 0) {
-            return false;
+bool debug_controller::must_pass(quint64 thread_id) const {
+    if (watch_mode_ != 0 && watch_hit_ == thread_id) return true;
+    const auto at = stopped_at_.constFind(thread_id);
+    return at != stopped_at_.cend() && breakpoints_.contains(*at) && !clearing_.contains(*at);
+}
+
+// If one of the threads is stopped at a breakpoint or at the watchpoint, runs its
+// next instruction with that off and the other threads held. on_stop_event goes on
+// from there, which also gets the next such thread its turn.
+bool debug_controller::begin_pass(const QList<quint64>& thread_ids, quint64 step_thread, const QList<quint64>& step_targets) {
+    using namespace opentm::tm_core;
+    quint64 thread = 0;
+    if (step_thread != 0 && must_pass(step_thread)) {
+        thread = step_thread;
+    } else {
+        for (auto id : thread_ids) {
+            if (must_pass(id)) { thread = id; break; }
         }
-        step_breakpoints_.insert(landing);
     }
-    send_watchpoint(dbgp::watch_off, kind::toggle_watchpoint);
-    watch_lifted_ = true;
-    watch_pass_   = watch_pass{hit.thread_id, landing, then_resume};
+    if (thread == 0) return false;
 
-    const std::uint64_t one[] = {hit.thread_id};
-    if (send_dbgp(dbgshl::cmd::continue_ppu_thread, dbgp::build_thread_id_list_body(one), pending{kind::resume, 0, hit.thread_id, 0}) != 0) {
-        set_running(true);
+    pass p;
+    p.id           = next_pass_++;
+    p.thread_id    = thread;
+    p.address      = stopped_at_.value(thread);
+    p.threads      = thread_ids;
+    p.step_thread  = step_thread;
+    p.step_targets = step_targets;
+
+    const auto base = chunk_base(p.address);
+    if (send_dbgp(dbgshl::cmd::read_memory, dbgp::build_read_memory_request_body(base, memory_chunk), pending{kind::pass_instruction, p.address, thread, p.id}) == 0) {
+        return false;
     }
+    pass_ = p;
+    set_running(true);
     return true;
 }
 
-void debug_controller::resume(QList<quint64> thread_ids) {
+void debug_controller::on_pass_instruction(const opentm::tm_core::dbgp::response& r, std::uint32_t id) {
     using namespace opentm::tm_core;
+    if (!pass_ || pass_->id != id) return;
+    const auto address = pass_->address;
+
+    const auto block = dbgp::parse_read_memory(r);
+    const auto skip  = address - chunk_base(address);
+    if (!block || r.result_code != 0 || block->data.size() < skip + ppc_disassembler::insn_size) {
+        run_pass({});
+        return;
+    }
+    const std::span<const std::byte> word(block->data.data() + skip, ppc_disassembler::insn_size);
+    const auto insn = ppc_disassembler{}.disassemble_one(word, address);
+    if (!insn || !insn->valid || !insn->is_branch) {
+        run_pass({address + 4});
+        return;
+    }
+    if (insn->branch_target) {
+        run_pass(insn->is_conditional ? QList<quint64>{*insn->branch_target, address + 4} : QList<quint64>{*insn->branch_target});
+        return;
+    }
+    // it goes where lr or ctr says
+    pass_->insn = insn;
+    if (send_dbgp(dbgshl::cmd::read_ppu_registers, dbgp::build_read_ppu_registers_request_body(pass_->thread_id), pending{kind::pass_registers, 0, pass_->thread_id, id}) == 0) {
+        run_pass({});
+    }
+}
+
+void debug_controller::on_pass_registers(const opentm::tm_core::dbgp::response& r, std::uint32_t id) {
+    using namespace opentm::tm_core;
+    if (!pass_ || pass_->id != id || !pass_->insn) return;
+    const auto insn = *pass_->insn;
+    const auto regs = dbgp::parse_ppu_registers(r);
+    const bool lr   = insn.through == ppc_insn::indirect::via_lr;
+    if (!regs || insn.through == ppc_insn::indirect::none || !regs->has_spr(lr ? dbgp::spr_lr : dbgp::spr_ctr)) {
+        run_pass({});
+        return;
+    }
+    QList<quint64> landings{(lr ? regs->lr : regs->ctr) & ~quint64{3}};
+    if (insn.is_conditional) landings.append(insn.address + 4);
+    run_pass(landings);
+}
+
+void debug_controller::run_pass(const QList<quint64>& landings) {
+    using namespace opentm::tm_core;
+    const auto thread  = pass_->thread_id;
+    const auto address = pass_->address;
+
+    if (watch_mode_ != 0 && watch_hit_ == thread) {
+        send_watchpoint(dbgp::watch_off, kind::toggle_watchpoint);
+        watch_lifted_ = true;
+        watch_hit_.reset();
+    }
+    // a branch to itself lands on its own breakpoint, and that is where it has to stop
+    const bool to_itself = landings.size() == 1 && landings.first() == address;
+    if (breakpoints_.contains(address) && !clearing_.contains(address) && !to_itself) {
+        send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::toggle_breakpoint, address, 0, 0});
+        lifted_breakpoint_ = address;
+    }
+
+    if (landings.isEmpty()) {
+        const auto p = *pass_;
+        pass_.reset();
+        emit log_message(QStringLiteral("    !! cannot tell where 0x%1 goes, so what stopped the thread there stays off until the next stop").arg(address, 0, 16));
+        stopped_at_.remove(thread);
+        go_on(p.threads, p.step_thread, p.step_targets);
+        return;
+    }
+
+    for (auto landing : landings) {
+        if (landing == address || breakpoints_.contains(landing)) continue;
+        if (send_dbgp(dbgshl::cmd::step_ppu_thread, dbgp::build_step_body(landing, thread), pending{kind::step, landing, thread, 0}) != 0) {
+            step_breakpoints_.insert(landing);
+        }
+    }
+    pass_->landings = landings;
+    stopped_at_.remove(thread);
+
+    const std::uint64_t one[] = {thread};
+    send_dbgp(dbgshl::cmd::continue_ppu_thread, dbgp::build_thread_id_list_body(one), pending{kind::resume, 0, thread, 0});
+
+    // a system call may wait for another thread, which is held right now
+    const auto id = pass_->id;
+    QTimer::singleShot(kPassAloneMs, this, [this, id] {
+        if (!pass_ || pass_->id != id) return;
+        QList<quint64> ids;
+        for (auto t : pass_->threads) {
+            if (!must_pass(t)) ids.append(t);
+        }
+        if (!ids.contains(pass_->thread_id)) ids.append(pass_->thread_id);
+        if (ids.size() < 2) return;
+        for (auto t : ids) stopped_at_.remove(t);
+        const std::vector<std::uint64_t> list(ids.begin(), ids.end());
+        send_dbgp(dbgshl::cmd::continue_ppu_thread, dbgp::build_thread_id_list_body(list), pending{kind::resume, 0, 0, 0});
+    });
+}
+
+void debug_controller::go_on(const QList<quint64>& thread_ids, quint64 step_thread, const QList<quint64>& step_targets) {
+    if (begin_pass(thread_ids, step_thread, step_targets)) return;
+    if (step_targets.isEmpty()) {
+        continue_all(thread_ids);
+    } else {
+        continue_step(step_thread, step_targets);
+    }
+}
+
+void debug_controller::resume(QList<quint64> thread_ids) {
     if (thread_ids.isEmpty()) return;
-    if (pass_watchpoint(thread_ids)) return;
+    if (pass_) {
+        // already on the way, just go on differently afterwards
+        pass_->threads = thread_ids;
+        pass_->step_thread = 0;
+        pass_->step_targets.clear();
+        return;
+    }
+    go_on(thread_ids, 0, {});
+}
+
+void debug_controller::continue_all(const QList<quint64>& thread_ids) {
+    using namespace opentm::tm_core;
     watch_hit_.reset();
+    for (auto id : thread_ids) stopped_at_.remove(id);
     if (spu_groups_.isEmpty()) {
         refresh_thread_list();
     }
@@ -275,17 +438,26 @@ void debug_controller::step_to(quint64 thread_id, quint64 address) {
 }
 
 void debug_controller::step_to_any(quint64 thread_id, QList<quint64> addresses) {
-    using namespace opentm::tm_core;
     if (addresses.isEmpty()) return;
-
-    if (watch_mode_ != 0 && watch_hit_ && watch_hit_->thread_id == thread_id) {
-        send_watchpoint(dbgp::watch_off, kind::toggle_watchpoint);
-        watch_lifted_ = true;
+    if (pass_) {
+        emit log_message(QStringLiteral("    !! step: the last request is still running"));
+        return;
     }
+    auto resume_ids = halted_threads_;
+    if (!resume_ids.contains(thread_id)) resume_ids.append(thread_id);
+    go_on(resume_ids, thread_id, addresses);
+}
+
+void debug_controller::continue_step(quint64 thread_id, const QList<quint64>& addresses) {
+    using namespace opentm::tm_core;
 
     // one request per address, the same way breakpoints are set
     int planted = 0;
     for (auto address : addresses) {
+        if (breakpoints_.contains(address)) {
+            ++planted;   // stops there anyway, and clearing ours would take the user's away
+            continue;
+        }
         const auto body = dbgp::build_step_body(address, thread_id);
         if (send_dbgp(dbgshl::cmd::step_ppu_thread, body, pending{kind::step, address, thread_id, 0}) == 0) {
             continue;
@@ -303,10 +475,10 @@ void debug_controller::step_to_any(quint64 thread_id, QList<quint64> addresses) 
     emit log_message(QStringLiteral("    <- step thread 0x%1 to %2").arg(thread_id, 0, 16).arg(where.join(QStringLiteral(", "))));
 
     auto resume_ids = halted_threads_;
-    if (resume_ids.isEmpty()) resume_ids.append(thread_id);
     if (!resume_ids.contains(thread_id)) resume_ids.append(thread_id);
     // once it runs, the thread is no longer at the access it was stopped at
-    if (watch_hit_ && resume_ids.contains(watch_hit_->thread_id)) watch_hit_.reset();
+    if (watch_hit_ && resume_ids.contains(*watch_hit_)) watch_hit_.reset();
+    for (auto id : resume_ids) stopped_at_.remove(id);
 
     const std::vector<std::uint64_t> ids(resume_ids.begin(), resume_ids.end());
     const auto cont = dbgp::build_thread_id_list_body(ids);
@@ -378,6 +550,10 @@ void debug_controller::on_stop_event(const opentm::tm_core::dbgp::response& r) {
     if (ev->reason == dbgp::event_process_created || ev->reason == dbgp::event_process_exit
         || ev->reason == dbgp::event_process_killed) {
         emit log_message(QStringLiteral("    >> process 0x%1 %2").arg(r.process_id, 0, 16).arg(ev->reason == dbgp::event_process_created ? QStringLiteral("created") : QStringLiteral("ended")));
+        if (ev->reason != dbgp::event_process_created && r.process_id == pid_) {
+            pass_.reset();
+            lifted_breakpoint_.reset();
+        }
         emit process_list_stale();
         return;
     }
@@ -395,11 +571,14 @@ void debug_controller::on_stop_event(const opentm::tm_core::dbgp::response& r) {
         return;
     }
 
-    rearm_watchpoint();
-    const auto pass = watch_pass_;
-    watch_pass_.reset();
-    const bool passed = pass && ev->reason == dbgp::stop_reason_breakpoint && ev->thread_id == pass->thread_id
-                        && ev->address == pass->landing && !breakpoints_.contains(ev->address);
+    rearm();
+    const auto done = pass_;
+    pass_.reset();
+    stopped_at_[ev->thread_id] = ev->address;
+    // only our own detour, unless it ended where somebody wants to stop
+    const bool passed = done && ev->reason == dbgp::stop_reason_breakpoint && ev->thread_id == done->thread_id
+                        && done->landings.contains(ev->address) && !breakpoints_.contains(ev->address)
+                        && !(done->step_thread == ev->thread_id && done->step_targets.contains(ev->address));
 
     if (!passed) {
         set_running(false);
@@ -411,21 +590,13 @@ void debug_controller::on_stop_event(const opentm::tm_core::dbgp::response& r) {
 
     // a step plants a breakpoint at every place the thread could land, so clear all of them, not just the one that fired
     // the rest r live traps
-    const auto planted = step_breakpoints_;
-    step_breakpoints_.clear();
-    for (auto address : planted) {
-        send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::clear_step_breakpoint, address, 0, 0});
-    }
-    if (!planted.isEmpty()) {
-        emit log_message(QStringLiteral("    <- cleared %1 step breakpoint(s)").arg(planted.size()));
-    }
+    clear_step_breakpoints();
 
     if (passed) {
-        // only our own detour past the watchpoint, nobody asked for this stop
-        resume(pass->threads);
+        go_on(done->threads, done->step_thread, done->step_targets);
         return;
     }
-    if (ev->reason == dbgp::stop_reason_watchpoint) watch_hit_ = watch_hit{ev->thread_id, ev->address};
+    if (ev->reason == dbgp::stop_reason_watchpoint) watch_hit_ = ev->thread_id;
 
     emit thread_stopped(ev->thread_id, ev->address, ev->reason);
 }
@@ -460,7 +631,10 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         break;
     case kind::read_registers: {
         const auto regs = dbgp::parse_ppu_registers(*r);
-        if (regs) emit registers_ready(p.thread_id, *regs);
+        if (!regs) break;
+        // a thread that waits in a system call comes without lr, and its pc is no place it stopped at
+        if (!running_ && regs->has_spr(dbgp::spr_pc) && regs->has_spr(dbgp::spr_lr)) stopped_at_[p.thread_id] = regs->pc;
+        emit registers_ready(p.thread_id, *regs);
         break;
     }
     case kind::write_registers:
@@ -473,6 +647,7 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         emit breakpoint_added(p.address, r->result_code);
         break;
     case kind::clear_breakpoint:
+        clearing_.remove(p.address);
         if (r->result_code == 0) breakpoints_.remove(p.address);
         emit breakpoint_removed(p.address, r->result_code);
         break;
@@ -492,6 +667,20 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         if (r->result_code != 0) {
             emit log_message(QStringLiteral("    !! could not switch the watchpoint at 0x%1 (0x%2)").arg(p.address, 0, 16).arg(r->result_code, 8, 16, QChar('0')));
         }
+        break;
+    case kind::toggle_breakpoint:
+        if (r->result_code == 0) break;
+        emit log_message(QStringLiteral("    !! could not switch the breakpoint at 0x%1 %2 (0x%3)").arg(p.address, 0, 16).arg(p.group != 0 ? QStringLiteral("on again") : QStringLiteral("off")).arg(r->result_code, 8, 16, QChar('0')));
+        if (p.group != 0 && r->result_code != 0xffffffffu) {
+            breakpoints_.remove(p.address);
+            emit breakpoint_removed(p.address, 0);
+        }
+        break;
+    case kind::pass_instruction:
+        on_pass_instruction(*r, p.group);
+        break;
+    case kind::pass_registers:
+        on_pass_registers(*r, p.group);
         break;
     case kind::spu_resume:
         emit log_message(r->result_code == 0 ? QStringLiteral("    >> SPU group 0x%1 running").arg(p.address, 0, 16) : QStringLiteral("    !! SPU group 0x%1 would not continue (0x%2)").arg(p.address, 0, 16).arg(r->result_code, 8, 16, QChar('0')));
@@ -521,18 +710,19 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         if (r->result_code != 0) {
             emit log_message(QStringLiteral("    !! continue refused (0x%1)").arg(r->result_code, 8, 16, QChar('0')));
             set_running(false);
-            watch_pass_.reset();
-            rearm_watchpoint();
-            const auto stale = step_breakpoints_;
-            step_breakpoints_.clear();
-            for (auto address : stale) {
-                emit log_message(QStringLiteral("    <- removing stranded step breakpoint at 0x%1").arg(address, 0, 16));
-                send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::clear_step_breakpoint, address, 0, 0});
-            }
+            if (pass_) stopped_at_[pass_->thread_id] = pass_->address;
+            pass_.reset();
+            rearm();
+            clear_step_breakpoints();
         }
         break;
     case kind::halt:
-        if (r->result_code == 0) set_running(false);
+        if (r->result_code == 0) {
+            pass_.reset();
+            rearm();
+            clear_step_breakpoints();
+            set_running(false);
+        }
         emit halt_finished(r->result_code);
         break;
     case kind::step:

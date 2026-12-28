@@ -2,6 +2,7 @@
 
 #include <tm_core/dbgp_codec.h>
 #include <tm_core/deci3_codec.h>
+#include <tm_core/ppc_disasm.h>
 
 #include <QByteArray>
 #include <QHash>
@@ -101,6 +102,9 @@ private:
         set_watchpoint,
         clear_watchpoint,
         toggle_watchpoint,
+        toggle_breakpoint,
+        pass_instruction,
+        pass_registers,
         attach,
         thread_list,
         spu_resume,
@@ -131,8 +135,16 @@ private:
     void on_stop_event(const opentm::tm_core::dbgp::response& r);
     void finish_read_group(std::uint32_t group);
     void send_watchpoint(std::uint32_t mode, kind what);
-    void rearm_watchpoint();
-    bool pass_watchpoint(const QList<quint64>& then_resume);
+    void rearm();
+    void clear_step_breakpoints();
+    bool must_pass(quint64 thread_id) const;
+    bool begin_pass(const QList<quint64>& thread_ids, quint64 step_thread = 0, const QList<quint64>& step_targets = {});
+    void on_pass_instruction(const opentm::tm_core::dbgp::response& r, std::uint32_t id);
+    void on_pass_registers(const opentm::tm_core::dbgp::response& r, std::uint32_t id);
+    void run_pass(const QList<quint64>& landings);
+    void go_on(const QList<quint64>& thread_ids, quint64 step_thread, const QList<quint64>& step_targets);
+    void continue_all(const QList<quint64>& thread_ids);
+    void continue_step(quint64 thread_id, const QList<quint64>& addresses);
 
     opentm::tm_core::tcp_connection* connection_ = nullptr;
     session_controller*              session_    = nullptr;
@@ -155,21 +167,29 @@ private:
 
     std::uint64_t                    watch_address_ = 0;
     std::uint32_t                    watch_mode_    = 0;
-    // a watchpoint stops before the access, so going on hits it again. it has to
-    // be off while that one instruction runs
-    struct watch_hit {
-        std::uint64_t thread_id = 0;
-        std::uint64_t address   = 0;
-    };
-    std::optional<watch_hit>         watch_hit_;
+    // where each stopped thread is, as far as we know
+    QHash<quint64, quint64>          stopped_at_;
+    // removal is on its way, so there is nothing to get past any more
+    QSet<quint64>                    clearing_;
+
+    // breakpoints and the watchpoint stop before the instruction, so going on hits
+    // them again. they have to be off while that one instruction runs
+    std::optional<std::uint64_t>     watch_hit_;           // the thread that is stopped at it
     bool                             watch_lifted_ = false;
-    // set while a resume is getting past the watchpoint: where it lands, and what to continue then
-    struct watch_pass {
+    std::optional<std::uint64_t>     lifted_breakpoint_;
+    // set while one thread runs that one instruction: where it can land, and what to do then
+    struct pass {
+        std::uint32_t  id        = 0;
         std::uint64_t  thread_id = 0;
-        std::uint64_t  landing   = 0;
-        QList<quint64> threads;
+        std::uint64_t  address   = 0;
+        QList<quint64> landings;       // empty until it runs
+        QList<quint64> threads;        // what to continue afterwards
+        std::uint64_t  step_thread = 0;
+        QList<quint64> step_targets;   // empty for a plain resume
+        std::optional<opentm::tm_core::ppc_insn> insn;
     };
-    std::optional<watch_pass>        watch_pass_;
+    std::optional<pass>              pass_;
+    std::uint32_t                    next_pass_ = 1;
 };
 
 } // namespace opentm::tm_ui

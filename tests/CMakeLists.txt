@@ -5,6 +5,7 @@ add_executable(tm_core_tests
     test_drfp_codec.cpp
     test_dbgp_codec.cpp
     test_debug_controller.cpp
+    test_pass_breakpoint.cpp
     test_ppc_disasm.cpp
     test_ppc_stack.cpp
     test_elf_symbols.cpp
@@ -33,6 +34,7 @@ target_link_libraries(tm_core_tests PRIVATE
     tm_core
     tm_session
     Qt6::Core
+    Qt6::Network
     Qt6::Gui
     Catch2::Catch2WithMain
 )

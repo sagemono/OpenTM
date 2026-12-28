@@ -745,10 +745,9 @@ void debugger_panel::do_halt() {
 }
 
 void debugger_panel::on_thread_stopped(quint64 thread_id, quint64 address, quint32 reason) {
-    if (step_from_ != 0 && address == step_from_ && reason == opentm::tm_core::dbgp::stop_reason_breakpoint) {
+    if (step_from_ != 0 && address == step_from_ && reason == opentm::tm_core::dbgp::stop_reason_breakpoint && !breakpoints_.contains(address)) {
         step_from_ = 0;
-        emit log_message(tr("!! a breakpoint at %1 stops the thread as soon as it starts, so the step cannot move. Removing it - set it again if you want it.").arg(hex64(address)));
-        breakpoints_.remove(address);
+        emit log_message(tr("!! a breakpoint at %1 that is not in the list, probably from an earlier session, stops the thread as soon as it starts. Removing it, so step again.").arg(hex64(address)));
         emit breakpoint_clear_requested(address);
     } else {
         step_from_ = 0;
