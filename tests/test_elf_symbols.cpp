@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <tm_core/elf_image.h>
 #include <tm_core/elf_symbols.h>
 
 #include <cstdint>
@@ -154,6 +155,53 @@ TEST_CASE("images without symbols are rejected, not half-read", "[symbols]") {
         fake_elf f;
         CHECK_FALSE(table.parse(f.build({}), &err));
         CHECK(table.empty());
+    }
+}
+
+TEST_CASE("headers that lie about their sizes are not read past the end", "[symbols]") {
+    // each on its own heap block of the exact size, so that a read past it shows under a sanitizer
+    fake_elf f;
+    f.build(cellmark_like);
+    const auto shoff = f.b.size() - 3 * 64;
+    const auto parse = [&] {
+        std::vector<std::byte> image;
+        for (auto x : f.b) image.push_back(std::byte{x});
+        image.shrink_to_fit();
+        symbol_table table;
+        opentm::tm_core::elf_image sections;
+        sections.parse(image);
+        for (const auto& name : {"", ".opd"}) CHECK(sections.section_data(name).size() <= image.size());
+        return table.parse(image);
+    };
+    REQUIRE(parse());
+
+    SECTION("section headers too small to hold one") {
+        f.put(0x28, f.b.size() - 3, 8);
+        f.put(0x3a, 1, 2);
+        CHECK_FALSE(parse());
+    }
+    SECTION("symbols too small to hold one") {
+        f.put(shoff + 64 + 0x18, f.b.size() - 4, 8);
+        f.put(shoff + 64 + 0x20, 4, 8);
+        f.put(shoff + 64 + 0x38, 1, 8);
+        CHECK_FALSE(parse());
+    }
+    SECTION("a section table that wraps around") {
+        f.put(0x28, 0xffffffffffffff80u, 8);
+        CHECK_FALSE(parse());
+    }
+    SECTION("symbols that wrap around") {
+        f.put(shoff + 64 + 0x18, 0xfffffffffffffff0u, 8);
+        f.put(shoff + 64 + 0x20, 0x30, 8);
+        CHECK_FALSE(parse());
+    }
+    SECTION("a SELF whose ELF would start past the end") {
+        auto self = as_self(f.build(cellmark_like), 0x100);
+        for (int i = 0; i < 8; ++i) self[0x10 + static_cast<std::size_t>(i)] = std::byte{0xff};
+        self[0x17] = std::byte{0xfe};
+        symbol_table table;
+        table.parse(self);
+        SUCCEED();
     }
 }
 

@@ -690,10 +690,14 @@ void main_window::run_from_explorer(target_slot* slot, const QString& kit_path) 
         return;
     }
 
-    const auto& rec = slot->session->target();
+    const auto rec = slot->session->target();
+    if (rec.reset_mode == target_record::reset_release_mode) {
+        QMessageBox::information(this, tr("Run on Target"), tr("The target is set to be reset into Release Mode, where nothing can be loaded. Choose another mode at the Reset button first."));
+        return;
+    }
     const auto reply = QMessageBox::question(
         this, tr("Run on Target"),
-        tr("Run this executable on %1?\n\n%2\n\n""The target is reset into debug mode first, as Load and Run does.").arg(rec.name.isEmpty() ? rec.host : rec.name, kit_path),
+        tr("Run this executable on %1?\n\n%2\n\nThe target is reset first: %3.").arg(rec.name.isEmpty() ? rec.host : rec.name, kit_path, reset_for_load_text(rec)),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
     if (reply != QMessageBox::Yes) return;
 

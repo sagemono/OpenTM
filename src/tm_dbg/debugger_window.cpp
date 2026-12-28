@@ -830,7 +830,8 @@ void debugger_window::wire_session() {
         asked_for_processes_ = false;
         pid_ = 0;
         pending_load_.reset();
-        panel_->set_run_to_main(false);
+        // on a DECR the link can stay up while the console restarts for a load
+        if (!restarting_) panel_->set_run_to_main(false);
         refresh_buttons();
     });
     connect(s, &session_api::load_ext_reply, this, [this](std::uint32_t status) {

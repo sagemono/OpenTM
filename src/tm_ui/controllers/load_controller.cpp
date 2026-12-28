@@ -21,7 +21,7 @@ void load_controller::set_active_target_defaults(const QString& app_home, const 
 
 void load_controller::load_and_run() {
     load_executable_dialog dlg(default_app_home_, default_home_, dialog_parent_);
-    if (session_) dlg.describe_reset(QStringLiteral("%1, %2").arg(reset_kind_name(session_->target().reset_kind), reset_mode_name(session_->target().reset_mode)));
+    if (session_) dlg.describe_reset(reset_for_load_text(session_->target()));
     if (dlg.exec() != QDialog::Accepted) return;
     const auto r = dlg.selection();
     if (r.path.isEmpty()) return;

@@ -1290,8 +1290,8 @@ void debugger_panel::release_process() {
     end_step();
     run_to_main_     = false;
     main_breakpoint_ = 0;
-    for (auto address : breakpoints_) emit breakpoint_clear_requested(address);
-    breakpoints_.clear();
+    const auto all = std::exchange(breakpoints_, {});   // the answer can come back at once
+    for (auto address : all) emit breakpoint_clear_requested(address);
     if (watch_mode_ != 0) emit watchpoint_clear_requested();
     watch_mode_ = 0;
 

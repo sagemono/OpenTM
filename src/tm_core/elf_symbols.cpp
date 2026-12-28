@@ -24,8 +24,13 @@ std::uint64_t be64(std::span<const std::byte> d, std::size_t o) {
     return v;
 }
 
+// also for offsets and sizes that would overflow when added
+bool in_file(std::span<const std::byte> d, std::uint64_t at, std::uint64_t size) {
+    return at <= d.size() && size <= d.size() - at;
+}
+
 bool is_elf(std::span<const std::byte> d, std::size_t at) {
-    return d.size() >= at + 4 &&
+    return in_file(d, at, 4) &&
            std::to_integer<std::uint8_t>(d[at])     == 0x7f &&
            std::to_integer<std::uint8_t>(d[at + 1]) == 'E' &&
            std::to_integer<std::uint8_t>(d[at + 2]) == 'L' &&
@@ -104,7 +109,7 @@ bool symbol_table::parse(std::span<const std::byte> image, std::string* error) {
     const auto shoff = is64 ? static_cast<std::size_t>(be64(d, 0x28)) : static_cast<std::size_t>(be32(d, 0x20));
     const auto shentsize = is64 ? be16(d, 0x3a) : be16(d, 0x2e);
     const auto shnum     = is64 ? be16(d, 0x3c) : be16(d, 0x30);
-    if (shoff == 0 || shnum == 0 || shoff + std::size_t(shnum) * shentsize > d.size()) {
+    if (shoff == 0 || shnum == 0 || shentsize < (is64 ? 0x40 : 0x28) || !in_file(d, shoff, std::size_t(shnum) * shentsize)) {
         if (error) *error = "this image has no section headers, so it carries no symbols";
         return false;
     }
@@ -157,12 +162,12 @@ bool symbol_table::parse(std::span<const std::byte> image, std::string* error) {
 
     for (std::uint16_t i = 0; i < shnum; ++i) {
         const auto sym = read_section(i);
-        if (sym.type != sht_symtab || sym.entsize == 0) continue;
-        if (sym.off + sym.size > d.size()) continue;
+        if (sym.type != sht_symtab || sym.entsize < (is64 ? 24u : 16u)) continue;
+        if (!in_file(d, sym.off, sym.size)) continue;
         if (sym.link >= shnum) continue;
 
         const auto str = read_section(static_cast<std::uint16_t>(sym.link));
-        if (str.off + str.size > d.size()) continue;
+        if (!in_file(d, str.off, str.size)) continue;
 
         const auto count = sym.size / sym.entsize;
         functions_.reserve(functions_.size() + count);

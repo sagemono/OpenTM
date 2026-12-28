@@ -38,4 +38,12 @@ inline QString reset_mode_name(int mode) {
     }
 }
 
+// what a load with a reset does to this target
+inline QString reset_for_load_text(const target_record& r) {
+    const auto what = QStringLiteral("%1, %2").arg(reset_kind_name(r.reset_kind), reset_mode_name(r.reset_mode));
+    // only a DECR tells its boot mode, see target_actions::send_load_executable
+    const bool can_skip = r.type != opentm::tm_core::target_type::cfw_dex && r.reset_mode == target_record::reset_debug_mode;
+    return can_skip ? QCoreApplication::translate("reset", "%1 (skipped if it is in Debug Mode already)").arg(what) : what;
+}
+
 } // namespace opentm::tm_ui

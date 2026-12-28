@@ -22,8 +22,13 @@ std::uint64_t be64(std::span<const std::byte> d, std::size_t o) {
     return v;
 }
 
+// also for offsets and sizes that would overflow when added
+bool in_file(std::span<const std::byte> d, std::uint64_t at, std::uint64_t size) {
+    return at <= d.size() && size <= d.size() - at;
+}
+
 bool is_elf(std::span<const std::byte> d, std::size_t at) {
-    return d.size() >= at + 4 &&
+    return in_file(d, at, 4) &&
            std::to_integer<std::uint8_t>(d[at])     == 0x7f &&
            std::to_integer<std::uint8_t>(d[at + 1]) == 'E' &&
            std::to_integer<std::uint8_t>(d[at + 2]) == 'L' &&
@@ -104,8 +109,8 @@ bool elf_image::parse(std::span<const std::byte> file, std::string* error) {
     const auto shentsize = is64_ ? be16(image_, 0x3a) : be16(image_, 0x2e);
     const auto shnum     = is64_ ? be16(image_, 0x3c) : be16(image_, 0x30);
     const auto shstrndx  = is64_ ? be16(image_, 0x3e) : be16(image_, 0x32);
-    if (shoff == 0 || shnum == 0 ||
-        shoff + std::size_t(shnum) * shentsize > image_.size()) {
+    if (shoff == 0 || shnum == 0 || shentsize < (is64_ ? 0x40 : 0x28) ||
+        !in_file(image_, shoff, std::size_t(shnum) * shentsize)) {
         if (error) *error = "this image has no section headers";
         return false;
     }
@@ -135,10 +140,10 @@ bool elf_image::parse(std::span<const std::byte> file, std::string* error) {
         auto s = raw_section(i);
         const std::size_t o = shoff + std::size_t(i) * shentsize;
         const auto name_off = be32(image_, o);
-        if (names.size != 0 && names.offset + name_off < image_.size()) {
+        if (name_off < names.size && in_file(image_, names.offset, names.size)) {
             s.name = c_string(image_, names.offset + name_off, names.offset + names.size);
         }
-        if (s.offset + s.size > image_.size()) s.size = 0;// dont hand out a bad span
+        if (!in_file(image_, s.offset, s.size)) s.size = 0;// dont hand out a bad span
         sections_.push_back(std::move(s));
     }
     return true;
