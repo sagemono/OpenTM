@@ -32,10 +32,11 @@ std::uint64_t get(const std::vector<std::byte>& v, std::size_t at, int bytes) {
     return x;
 }
 
-constexpr std::uint32_t nop = 0x60000000, blr = 0x4e800020, bctr = 0x4e800420;
+constexpr std::uint32_t nop = 0x60000000, blr = 0x4e800020, bctr = 0x4e800420, trap = 0x7fe00008;
 
 // Runs threads the way the console does: a breakpoint stops a thread before the
-// instruction, also when the thread is continued from right there.
+// instruction, also when the thread is continued from right there. Reading memory
+// gives a trap where a breakpoint is.
 struct fake_console {
     QTcpServer  server;
     QTcpSocket* sock = nullptr;
@@ -69,7 +70,8 @@ struct fake_console {
     }
 
     void run(std::uint64_t thread, bool alone) {
-        for (auto& at = pc[thread]; at < end;) {
+        int left = 100000;   // a program that got away would never end
+        for (auto& at = pc[thread]; at < end && left-- > 0;) {
             if (breakpoints.contains(at)) return stop(thread, core::dbgp::stop_reason_breakpoint);
             if (watch != 0 && at == touches) return stop(thread, core::dbgp::stop_reason_watchpoint);
             if (alone && waits.contains(at)) return;
@@ -87,7 +89,7 @@ struct fake_console {
         case cmd::read_memory: {
             const auto base = get(body, 0, 8);
             put(reply, base, 8);
-            for (std::uint64_t a = base; a < base + get(body, 8, 8); a += 4) put(reply, code.contains(a) ? code[a] : nop, 4);
+            for (std::uint64_t a = base; a < base + get(body, 8, 8); a += 4) put(reply, breakpoints.contains(a) ? trap : code.contains(a) ? code[a] : nop, 4);
             return send(command, id, reply);
         }
         case cmd::read_ppu_registers:
@@ -245,6 +247,22 @@ TEST_CASE("going on from a breakpoint gets past it and keeps it", "[debug_contro
         CHECK(b.stops.empty());
         CHECK(b.ps3.pc[b.main] == b.ps3.end);
         CHECK(b.ps3.breakpoints == set{0x1000});
+    }
+    SECTION("reading memory shows the instruction and not the trap") {
+        QByteArray seen;
+        QObject::connect(&b.dbg, &debug_controller::memory_ready, [&](quint64, QByteArray d) { seen = d; });
+        b.ps3.code[0x1004] = blr;
+        b.dbg.set_breakpoint(0x1004);
+        b.settle();
+        b.dbg.read_memory(0xffe, 0x10);
+        b.settle();
+        CHECK(seen.toHex() == "0000" "60000000" "4e800020" "60000000" "6000");
+        b.dbg.clear_breakpoint(0x1004);
+        b.ps3.code[0x1004] = trap;   // one that belongs to the program
+        b.settle();
+        b.dbg.read_memory(0x1004, 4);
+        b.settle();
+        CHECK(seen.toHex() == "7fe00008");
     }
     SECTION("a branch to itself stays, and is reported") {
         b.ps3.code[0x1000] = 0x48000000;

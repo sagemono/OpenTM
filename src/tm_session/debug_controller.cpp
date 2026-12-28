@@ -19,6 +19,8 @@ constexpr std::uint16_t kCatDbgp = 0x0200;
 constexpr std::uint32_t kReplySb = 0x02100000;
 // how long one instruction may take before the other threads run as well
 constexpr int kPassAloneMs = 500;
+// what the console puts in place of an instruction for a breakpoint
+const QByteArray kTrap = QByteArray::fromHex("7fe00008");
 
 } // namespace
 
@@ -104,6 +106,7 @@ void debug_controller::forget_state() {
     pending_.clear();
     reads_.clear();
     breakpoints_.clear();
+    originals_.clear();
     step_breakpoints_.clear();
     halted_threads_.clear();
     attached_pid_ = 0;
@@ -178,6 +181,9 @@ void debug_controller::write_gpr(quint64 thread_id, unsigned index, quint64 valu
 void debug_controller::set_breakpoint(quint64 address) {
     using namespace opentm::tm_core;
     clearing_.remove(address);
+    if (!breakpoints_.contains(address)) {
+        send_dbgp(dbgshl::cmd::read_memory, dbgp::build_read_memory_request_body(chunk_base(address), memory_chunk), pending{kind::original_instruction, address, 0, 0});
+    }
     const auto body = dbgp::build_breakpoint_body(address);
     send_dbgp(dbgshl::cmd::set_ppu_breakpoint, body, pending{kind::set_breakpoint, address, 0, 0});
 }
@@ -188,6 +194,7 @@ void debug_controller::clear_breakpoint(quint64 address) {
         // it is off already, just do not put it back
         lifted_breakpoint_.reset();
         breakpoints_.remove(address);
+        originals_.remove(address);
         emit breakpoint_removed(address, 0);
         return;
     }
@@ -272,6 +279,13 @@ bool debug_controller::begin_pass(const QList<quint64>& thread_ids, quint64 step
     p.step_thread  = step_thread;
     p.step_targets = step_targets;
 
+    // off first, or the console shows a trap in place of the instruction
+    if (breakpoints_.contains(p.address) && !clearing_.contains(p.address)) {
+        if (send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, dbgp::build_breakpoint_body(p.address), pending{kind::toggle_breakpoint, p.address, 0, 0}) == 0) {
+            return false;
+        }
+        lifted_breakpoint_ = p.address;
+    }
     const auto base = chunk_base(p.address);
     if (send_dbgp(dbgshl::cmd::read_memory, dbgp::build_read_memory_request_body(base, memory_chunk), pending{kind::pass_instruction, p.address, thread, p.id}) == 0) {
         return false;
@@ -335,10 +349,9 @@ void debug_controller::run_pass(const QList<quint64>& landings) {
         watch_hit_.reset();
     }
     // a branch to itself lands on its own breakpoint, and that is where it has to stop
-    const bool to_itself = landings.size() == 1 && landings.first() == address;
-    if (breakpoints_.contains(address) && !clearing_.contains(address) && !to_itself) {
-        send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::toggle_breakpoint, address, 0, 0});
-        lifted_breakpoint_ = address;
+    if (landings.size() == 1 && landings.first() == address && lifted_breakpoint_) {
+        lifted_breakpoint_.reset();
+        send_dbgp(dbgshl::cmd::set_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::toggle_breakpoint, address, 0, 1});
     }
 
     if (landings.isEmpty()) {
@@ -488,6 +501,14 @@ void debug_controller::continue_step(quint64 thread_id, const QList<quint64>& ad
     }
 }
 
+void debug_controller::hide_breakpoints(quint64 address, QByteArray& data) const {
+    for (auto it = originals_.cbegin(); it != originals_.cend(); ++it) {
+        if (it.key() < address || it.key() - address + 4 > static_cast<quint64>(data.size())) continue;
+        const auto at = static_cast<qsizetype>(it.key() - address);
+        if (data.mid(at, 4) == kTrap) data.replace(at, 4, it.value());
+    }
+}
+
 void debug_controller::finish_read_group(std::uint32_t group) {
     const auto it = reads_.find(group);
     if (it == reads_.end()) return;
@@ -510,6 +531,7 @@ void debug_controller::finish_read_group(std::uint32_t group) {
         emit memory_read_failed(g.address, g.last_status);
         return;
     }
+    hide_breakpoints(g.address, out);
     emit memory_ready(g.address, out);
 }
 
@@ -648,7 +670,10 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         break;
     case kind::clear_breakpoint:
         clearing_.remove(p.address);
-        if (r->result_code == 0) breakpoints_.remove(p.address);
+        if (r->result_code == 0) {
+            breakpoints_.remove(p.address);
+            originals_.remove(p.address);
+        }
         emit breakpoint_removed(p.address, r->result_code);
         break;
     case kind::clear_step_breakpoint:
@@ -676,6 +701,14 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
             emit breakpoint_removed(p.address, 0);
         }
         break;
+    case kind::original_instruction: {
+        const auto block = dbgp::parse_read_memory(*r);
+        const auto skip  = p.address - chunk_base(p.address);
+        if (!block || r->result_code != 0 || block->data.size() < skip + 4) break;
+        const QByteArray word(reinterpret_cast<const char*>(block->data.data() + skip), 4);
+        if (word != kTrap) originals_[p.address] = word;   // a trap is a breakpoint from an earlier session
+        break;
+    }
     case kind::pass_instruction:
         on_pass_instruction(*r, p.group);
         break;

@@ -103,6 +103,7 @@ private:
         clear_watchpoint,
         toggle_watchpoint,
         toggle_breakpoint,
+        original_instruction,
         pass_instruction,
         pass_registers,
         attach,
@@ -134,6 +135,7 @@ private:
     void on_memory_chunk(const opentm::tm_core::dbgp::response& r, const pending& p);
     void on_stop_event(const opentm::tm_core::dbgp::response& r);
     void finish_read_group(std::uint32_t group);
+    void hide_breakpoints(quint64 address, QByteArray& data) const;
     void send_watchpoint(std::uint32_t mode, kind what);
     void rearm();
     void clear_step_breakpoints();
@@ -156,6 +158,8 @@ private:
     QHash<std::uint32_t, pending>    pending_;
     QHash<std::uint32_t, read_group> reads_;
     QSet<quint64>                    breakpoints_;
+    // what is really there, as the console shows its own trap instruction
+    QHash<quint64, QByteArray>       originals_;
     // which threads we stopped, so a step can put back exactly those. the kit acks a partial thread list and then ignores it
     QList<quint64>                   halted_threads_;
     QSet<quint32>                    reported_events_;
