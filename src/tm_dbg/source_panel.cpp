@@ -34,6 +34,8 @@ protected:
         if (e->button() != Qt::LeftButton) return;
         if (const int line = view_->line_at(e->pos().y())) emit view_->breakpoint_toggled(line);
     }
+    // the first click has done it; by default this would be a second one, which undoes it
+    void mouseDoubleClickEvent(QMouseEvent*) override {}
 
 private:
     source_view* view_;
