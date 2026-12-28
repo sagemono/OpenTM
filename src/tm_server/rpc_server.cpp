@@ -758,14 +758,15 @@ void rpc_server::register_methods() {
 
         add("debug.step", true, true, true,
             "Step a thread. `addresses` lists every landing place to cover - a "
-            "conditional branch needs both the target and the fall-through.",
+            "conditional branch needs both the target and the fall-through. `others`, "
+            "optional, are threads to continue as well.",
             [ack, hex_arg, hex_list_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
                 bool ok = false;
                 const auto thread = hex_arg(p, "thread", &ok);
                 if (!ok) { err = QStringLiteral("thread required, as hex"); return {}; }
                 const auto addresses = hex_list_arg(p, "addresses");
                 if (addresses.isEmpty()) { err = QStringLiteral("addresses required"); return {}; }
-                m->session->debug_step_to(thread, addresses);
+                m->session->debug_step_to(thread, addresses, hex_list_arg(p, "others"));
                 return ack("requested", true);
             });
     }

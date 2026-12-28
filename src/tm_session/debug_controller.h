@@ -70,7 +70,8 @@ public slots:
     //steps are temp breakpoints
     void step_to(quint64 thread_id, quint64 address);
     //a conditional branch needs covering at both the target and the fallthru, since which one is taken is not known until it runs
-    void step_to_any(quint64 thread_id, QList<quint64> addresses);
+    // others: threads that run meanwhile, as what is stepped over may wait for them
+    void step_to_any(quint64 thread_id, QList<quint64> addresses, QList<quint64> others = {});
 
     void on_frame_received(opentm::tm_core::deci3_frame f);
 
@@ -146,7 +147,7 @@ private:
     void run_pass(const QList<quint64>& landings);
     void go_on(const QList<quint64>& thread_ids, quint64 step_thread, const QList<quint64>& step_targets);
     void continue_all(const QList<quint64>& thread_ids);
-    void continue_step(quint64 thread_id, const QList<quint64>& addresses);
+    void continue_step(QList<quint64> resume_ids, quint64 thread_id, const QList<quint64>& addresses);
 
     opentm::tm_core::tcp_connection* connection_ = nullptr;
     session_controller*              session_    = nullptr;

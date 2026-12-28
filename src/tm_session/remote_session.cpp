@@ -567,8 +567,8 @@ void remote_session::debug_halt(QList<quint64> thread_ids) {
     send(QStringLiteral("debug.halt"), {{"threads", hex_list(thread_ids)}});
 }
 
-void remote_session::debug_step_to(quint64 thread_id, QList<quint64> addresses) {
-    send(QStringLiteral("debug.step"), {{"thread", hex_of(thread_id)}, {"addresses", hex_list(addresses)}});
+void remote_session::debug_step_to(quint64 thread_id, QList<quint64> addresses, QList<quint64> others) {
+    send(QStringLiteral("debug.step"), {{"thread", hex_of(thread_id)}, {"addresses", hex_list(addresses)}, {"others", hex_list(others)}});
 }
 
 void remote_session::debug_set_process(std::uint32_t pid) {

@@ -396,7 +396,7 @@ void debug_controller::go_on(const QList<quint64>& thread_ids, quint64 step_thre
     if (step_targets.isEmpty()) {
         continue_all(thread_ids);
     } else {
-        continue_step(step_thread, step_targets);
+        continue_step(thread_ids, step_thread, step_targets);
     }
 }
 
@@ -450,18 +450,21 @@ void debug_controller::step_to(quint64 thread_id, quint64 address) {
     step_to_any(thread_id, QList<quint64>{address});
 }
 
-void debug_controller::step_to_any(quint64 thread_id, QList<quint64> addresses) {
+void debug_controller::step_to_any(quint64 thread_id, QList<quint64> addresses, QList<quint64> others) {
     if (addresses.isEmpty()) return;
     if (pass_) {
         emit log_message(QStringLiteral("    !! step: the last request is still running"));
         return;
     }
     auto resume_ids = halted_threads_;
+    for (auto id : others) {
+        if (!resume_ids.contains(id)) resume_ids.append(id);
+    }
     if (!resume_ids.contains(thread_id)) resume_ids.append(thread_id);
     go_on(resume_ids, thread_id, addresses);
 }
 
-void debug_controller::continue_step(quint64 thread_id, const QList<quint64>& addresses) {
+void debug_controller::continue_step(QList<quint64> resume_ids, quint64 thread_id, const QList<quint64>& addresses) {
     using namespace opentm::tm_core;
 
     // one request per address, the same way breakpoints are set
@@ -487,8 +490,6 @@ void debug_controller::continue_step(quint64 thread_id, const QList<quint64>& ad
     for (auto a : addresses) where << QStringLiteral("0x%1").arg(a, 0, 16);
     emit log_message(QStringLiteral("    <- step thread 0x%1 to %2").arg(thread_id, 0, 16).arg(where.join(QStringLiteral(", "))));
 
-    auto resume_ids = halted_threads_;
-    if (!resume_ids.contains(thread_id)) resume_ids.append(thread_id);
     // once it runs, the thread is no longer at the access it was stopped at
     if (watch_hit_ && resume_ids.contains(*watch_hit_)) watch_hit_.reset();
     for (auto id : resume_ids) stopped_at_.remove(id);

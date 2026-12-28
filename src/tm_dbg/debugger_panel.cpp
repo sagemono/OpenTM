@@ -11,6 +11,7 @@
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QDockWidget>
 #include <QSettings>
 #include <QSizePolicy>
@@ -97,10 +98,32 @@ void debugger_panel::build_ui() {
     halt_btn_      = new QPushButton(tr("Halt"), this);
     step_into_btn_ = new QPushButton(tr("Step Into"), this);
     step_over_btn_ = new QPushButton(tr("Step Over"), this);
+    step_out_btn_  = new QPushButton(tr("Step Out"), this);
     bp_btn_        = new QPushButton(tr("Toggle Breakpoint"), this);
-    for (auto* b : {resume_btn_, halt_btn_, step_into_btn_, step_over_btn_, bp_btn_}) {
+    for (auto* b : {resume_btn_, halt_btn_, step_into_btn_, step_over_btn_, step_out_btn_, bp_btn_}) {
         bar->addWidget(b);
     }
+    step_by_ = new QComboBox(this);
+    step_by_->addItem(tr("by source line"));
+    step_by_->addItem(tr("by instruction"));
+    step_by_->setToolTip(tr("What Step Into and Step Over do at a time. Where there is no source line they go by instruction anyway."));
+    step_by_->setCurrentIndex(QSettings().value(QStringLiteral("debugger/step_by_instruction")).toBool() ? 1 : 0);
+    connect(step_by_, &QComboBox::activated, this, [](int row) { QSettings().setValue(QStringLiteral("debugger/step_by_instruction"), row == 1); });
+    bar->addWidget(new QLabel(tr(" Step "), this));
+    bar->addWidget(step_by_);
+
+    // for the whole program, so that they work in a pane that floats as well
+    const auto key = [this, bar](QPushButton* b, const QKeySequence& keys, const QString& what) {
+        auto* s = new QShortcut(keys, bar);
+        s->setContext(Qt::ApplicationShortcut);
+        connect(s, &QShortcut::activated, b, &QPushButton::click);
+        b->setToolTip(QStringLiteral("%1 (%2)").arg(what, keys.toString(QKeySequence::NativeText)));
+    };
+    key(resume_btn_,    Qt::Key_F5,                tr("Let the program run on"));
+    key(step_over_btn_, Qt::Key_F10,               tr("Run to the next line, through the functions it calls"));
+    key(step_into_btn_, Qt::Key_F11,               tr("Run to the next line or into a function of this one that has a source file"));
+    key(step_out_btn_,  Qt::SHIFT | Qt::Key_F11,   tr("Run until this function returns"));
+    bp_btn_->setToolTip(tr("Set or remove a breakpoint at the selected instruction, or with F9 at the line or instruction the cursor is in"));
 
     auto* spacer = new QWidget(this);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -121,6 +144,10 @@ void debugger_panel::build_ui() {
     code_view_->setColumnWidth(col_opcode, 90);
     code_view_->setColumnWidth(col_text, 200);
     code_view_->setColumnWidth(col_symbol, 160);
+
+    auto* bp_key = new QShortcut(Qt::Key_F9, code_view_);
+    bp_key->setContext(Qt::WidgetShortcut);
+    connect(bp_key, &QShortcut::activated, this, &debugger_panel::toggle_breakpoint_here);
 
     source_ = new source_panel(this);
     add_pane(tr("Source"), QStringLiteral("pane_source"), source_, Qt::TopDockWidgetArea);
@@ -250,6 +277,7 @@ void debugger_panel::build_ui() {
     connect(halt_btn_, &QPushButton::clicked, this, &debugger_panel::do_halt);
     connect(step_into_btn_, &QPushButton::clicked, this, &debugger_panel::step_into);
     connect(step_over_btn_, &QPushButton::clicked, this, &debugger_panel::step_over);
+    connect(step_out_btn_, &QPushButton::clicked, this, &debugger_panel::step_out);
     connect(bp_btn_, &QPushButton::clicked, this, &debugger_panel::toggle_breakpoint_here);
     connect(code_view_, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem*, int) { toggle_breakpoint_here(); });
     connect(regs_view_, &QTableWidget::cellDoubleClicked, this, &debugger_panel::edit_register);
@@ -372,6 +400,7 @@ void debugger_panel::refresh_actions() {
     halt_btn_->setEnabled(have_threads || (live && thread_id_ != 0));
     step_into_btn_->setEnabled(have_pc);
     step_over_btn_->setEnabled(have_pc);
+    step_out_btn_->setEnabled(have_pc && has_symbols());
     bp_btn_->setEnabled(live && selected_address() != 0);
     address_edit_->setEnabled(live);
 
@@ -501,6 +530,13 @@ void debugger_panel::show_code_at(quint64 address, quint64 source_address) {
 }
 
 void debugger_panel::on_memory_ready(quint64 address, QByteArray bytes) {
+    if (stepper_ && step_read_ == address && step_read_ != 0) {
+        step_read_ = 0;
+        bool ok = false;
+        const auto value = bytes.left(8).toHex().toULongLong(&ok, 16);
+        do_step(stepper_->on_memory(ok && bytes.size() >= 8 ? std::optional<std::uint64_t>(value) : std::nullopt));
+        return;
+    }
     if (stack_requests_.remove(address)) {
         show_callstack(address, bytes);
         return;
@@ -540,6 +576,8 @@ void debugger_panel::clear_symbols() {
     symbols_ = {};
     lines_   = {};
     sources_.clear();
+    end_step();
+    program_code_.clear();
     source_->clear();
     refresh_breakpoints();
     redraw_disassembly();
@@ -561,7 +599,9 @@ bool debugger_panel::load_symbols(const QString& path, QString* error) {
     } else {
         emit log_message(tr("-- no source lines: %1").arg(QString::fromStdString(line_err)));
     }
+    end_step();
     sources_.build(lines_, symbols_);
+    program_code_.load(path.toStdString());
     QStringList files;
     for (const auto& f : sources_.files()) files << QString::fromStdString(f);
     source_->set_program(path, files);
@@ -607,7 +647,13 @@ void debugger_panel::show_callstack(quint64 base, const QByteArray& stack) {
     const std::span<const std::byte> view(
         reinterpret_cast<const std::byte*>(stack.constData()),
         static_cast<std::size_t>(stack.size()));
-    const auto frames = opentm::tm_core::walk_stack(view, base, pc_, base);
+    auto frames = opentm::tm_core::walk_stack(view, base, pc_, base);
+    namespace dbgp = opentm::tm_core::dbgp;
+    if (const auto* f = symbols_.find(pc_); f && f->size != 0 && regs_.has_spr(dbgp::spr_lr)) {
+        if (const auto layout = opentm::tm_core::frame_at(program_code_, *f, pc_)) {
+            frames = opentm::tm_core::walk_stack(view, base, pc_, base, layout->size, layout->lr_in_register ? std::optional(regs_.lr) : std::nullopt);
+        }
+    }
 
     stack_view_->clear();
     int level = 0;
@@ -669,6 +715,11 @@ void debugger_panel::show_memory(quint64 address, const QByteArray& data) {
 }
 
 void debugger_panel::on_memory_read_failed(quint64 address, quint32 status) {
+    if (stepper_ && step_read_ == address && step_read_ != 0) {
+        step_read_ = 0;
+        do_step(stepper_->on_memory(std::nullopt));
+        return;
+    }
     if (memory_requests_.remove(address)) {
         emit log_message(tr("!! debugger: cannot read %1 - not mapped?").arg(hex64(address)));
         return;
@@ -799,7 +850,81 @@ std::optional<quint64> debugger_panel::step_destination(quint64 pc, bool over) c
     return std::nullopt;
 }
 
+bool debugger_panel::by_line() const {
+    return step_by_->currentIndex() == 0 && have_regs_ && !program_code_.empty() && lines_.find(pc_);
+}
+
+opentm::tm_core::step_registers debugger_panel::step_registers_now() const {
+    return {regs_.pc, regs_.gpr[1], regs_.lr, regs_.ctr};
+}
+
+void debugger_panel::step_line(opentm::tm_core::line_stepper::mode mode) {
+    namespace dbgp = opentm::tm_core::dbgp;
+    if (stepper_ && running_) return;   // the key again before the last step is done
+    if (!have_regs_ || pc_ == 0) {
+        emit log_message(tr("-- nothing is stopped, so there is nowhere to step from"));
+        return;
+    }
+    if (!regs_.has_spr(dbgp::spr_lr) || !regs_.has_spr(dbgp::spr_ctr) || !regs_.has_gpr(1)) {
+        emit log_message(tr("-- the thread waits in a system call, so it cannot be stepped. Set a breakpoint and use Resume."));
+        return;
+    }
+    end_step();
+    // a file that is not on this PC would only say so
+    stepper_.emplace(program_code_, symbols_, lines_, [this](std::uint64_t address) {
+        const auto at = lines_.find(address);
+        return at && source_->has(QString::fromStdString(at->file));
+    });
+    step_thread_ = thread_id_;
+    step_from_   = 0;
+    do_step(stepper_->start(mode, step_registers_now()));
+}
+
+void debugger_panel::do_step(const opentm::tm_core::line_stepper::action& next) {
+    using kind = opentm::tm_core::line_stepper::action::kind;
+    switch (next.what) {
+    case kind::run: {
+        step_wants_registers_ = false;
+        QList<quint64> stops;
+        for (auto address : next.stops) stops.append(address);
+        emit step_requested(step_thread_, stops, process_threads());
+        running_ = true;
+        stopped_ = false;
+        status_->setText(tr("stepping..."));
+        // most steps are over before anybody could read that
+        QTimer::singleShot(300, this, [this] { if (stepper_) refresh_actions(); });
+        break;
+    }
+    case kind::read:
+        step_read_ = next.address;
+        emit memory_requested(next.address, 8);
+        break;
+    case kind::failed:
+        emit log_message(tr("!! step: %1").arg(QString::fromStdString(next.why)));
+        [[fallthrough]];
+    case kind::done: {
+        const auto thread = step_thread_;
+        const bool moved  = running_;
+        end_step();
+        if (moved) on_thread_stopped(thread, regs_.pc, opentm::tm_core::dbgp::stop_reason_breakpoint);
+        break;
+    }
+    }
+}
+
+void debugger_panel::end_step() {
+    stepper_.reset();
+    step_read_ = 0;
+    step_wants_registers_ = false;
+}
+
+void debugger_panel::step_out() { step_line(opentm::tm_core::line_stepper::mode::out); }
+
 void debugger_panel::step_into() {
+    if (by_line()) {
+        step_line(opentm::tm_core::line_stepper::mode::into);
+        return;
+    }
     if (!have_regs_ || pc_ == 0) {
         emit log_message(tr("-- nothing is stopped, so there is nowhere to step from"));
         return;
@@ -820,11 +945,15 @@ void debugger_panel::step_into() {
     }
     emit log_message(tr("-- step into from %1").arg(hex64(pc_)));
     step_from_ = pc_;
-    emit step_requested(thread_id_, targets);
+    emit step_requested(thread_id_, targets, {});
     status_->setText(tr("stepping from %1...").arg(hex64(pc_)));
 }
 
 void debugger_panel::step_over() {
+    if (by_line()) {
+        step_line(opentm::tm_core::line_stepper::mode::over);
+        return;
+    }
     if (!have_regs_ || pc_ == 0) {
         emit log_message(tr("-- nothing is stopped, so there is nowhere to step from"));
         return;
@@ -836,7 +965,7 @@ void debugger_panel::step_over() {
     }
     emit log_message(tr("-- step over from %1 to %2").arg(hex64(pc_), hex64(*dest)));
     step_from_ = pc_;
-    emit step_requested(thread_id_, QList<quint64>{*dest});
+    emit step_requested(thread_id_, QList<quint64>{*dest}, {});
     status_->setText(tr("stepping from %1...").arg(hex64(pc_)));
 }
 
@@ -849,6 +978,7 @@ QList<quint64> debugger_panel::process_threads() const {
 void debugger_panel::do_resume() {
     const auto ids = process_threads();
     if (ids.isEmpty()) return;
+    end_step();
     emit resume_requested(ids);
 }
 
@@ -859,6 +989,13 @@ void debugger_panel::do_halt() {
 }
 
 void debugger_panel::on_thread_stopped(quint64 thread_id, quint64 address, quint32 reason) {
+    if (stepper_ && thread_id == step_thread_ && reason == opentm::tm_core::dbgp::stop_reason_breakpoint && !breakpoints_.contains(address) && stepper_->expects(address)) {
+        step_wants_registers_ = true;   // on_registers_ready goes on
+        emit registers_requested(thread_id);
+        return;
+    }
+    end_step();
+    auto_halted_ = true;   // it stands, so there is no need to stop it for attaching
     if (step_from_ != 0 && address == step_from_ && reason == opentm::tm_core::dbgp::stop_reason_breakpoint && !breakpoints_.contains(address)) {
         step_from_ = 0;
         emit log_message(tr("!! a breakpoint at %1 that is not in the list, probably from an earlier session, stops the thread as soon as it starts. Removing it, so step again.").arg(hex64(address)));
@@ -879,12 +1016,17 @@ void debugger_panel::on_thread_stopped(quint64 thread_id, quint64 address, quint
     show_code_at(address);
     refresh_source();
     refresh_actions();
+    emit thread_list_refresh_requested();   // there may be new ones, which have to run on as well
 }
 
 void debugger_panel::on_halt_finished(quint32 status) {
     if (status != 0) {
         emit log_message(tr("!! debugger: halt refused (status 0x%1)").arg(status, 8, 16, QChar('0')));
         return;
+    }
+    if (stepper_) {
+        end_step();
+        on_running_changed(false);
     }
     end_run_to_main();
     emit log_message(tr("-- halted; re-reading thread states"));
@@ -893,6 +1035,12 @@ void debugger_panel::on_halt_finished(quint32 status) {
 }
 
 void debugger_panel::on_running_changed(bool running) {
+    if (stepper_) {
+        // short stops in between are no news
+        running_ = true;
+        stopped_ = false;
+        return;
+    }
     running_ = running;
     if (running) stopped_ = false;
     refresh_source();
@@ -903,6 +1051,11 @@ void debugger_panel::on_registers_ready(quint64 thread_id, opentm::tm_core::dbgp
     thread_id_ = thread_id;
     regs_      = regs;
     have_regs_ = true;
+    if (stepper_ && step_wants_registers_ && thread_id == step_thread_) {
+        step_wants_registers_ = false;
+        do_step(stepper_->on_stop(step_registers_now()));
+        return;
+    }
     show_registers(regs);
 
     if (!regs.has_spr(opentm::tm_core::dbgp::spr_pc)) {
@@ -1112,6 +1265,7 @@ void debugger_panel::thread_selected() {
 void debugger_panel::release_process() {
     if (!supported_) return;
 
+    end_step();
     run_to_main_     = false;
     main_breakpoint_ = 0;
     for (auto address : breakpoints_) emit breakpoint_clear_requested(address);
@@ -1146,6 +1300,7 @@ void debugger_panel::on_session_invalidated() {
     breakpoints_.clear();
     watch_mode_ = 0;
     main_breakpoint_ = 0;
+    end_step();
     have_regs_ = false;
     stopped_   = false;
     refresh_breakpoints();

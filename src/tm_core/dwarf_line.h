@@ -28,6 +28,8 @@ public:
     std::size_t size() const noexcept { return rows_.size(); }
 
     std::optional<source_location> find(std::uint64_t address) const;
+    // does the line that find() gives for this address begin here
+    bool line_starts_at(std::uint64_t address) const;
     std::vector<std::uint64_t> addresses_for(const std::string& file, std::uint32_t line) const;
 
     const std::vector<source_location>& rows() const noexcept { return rows_; }

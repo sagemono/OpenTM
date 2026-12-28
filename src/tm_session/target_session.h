@@ -109,7 +109,7 @@ public:
     void debug_clear_watchpoint() override                       { debug_.clear_watchpoint(); }
     void debug_resume(QList<quint64> ids) override               { debug_.resume(std::move(ids)); }
     void debug_halt(QList<quint64> ids) override                 { debug_.halt(std::move(ids)); }
-    void debug_step_to(quint64 tid, QList<quint64> a) override   { debug_.step_to_any(tid, std::move(a)); }
+    void debug_step_to(quint64 tid, QList<quint64> a, QList<quint64> others) override { debug_.step_to_any(tid, std::move(a), std::move(others)); }
     void debug_set_process(std::uint32_t pid) override           { debug_.set_process(pid); }
 
     opentm::tm_core::tcp_connection* connection() { return &conn_; }

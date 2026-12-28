@@ -47,4 +47,19 @@ std::vector<stack_frame> walk_stack(std::span<const std::byte> stack, std::uint6
     return out;
 }
 
+std::vector<stack_frame> walk_stack(std::span<const std::byte> stack, std::uint64_t stack_base, std::uint64_t pc, std::uint64_t sp, std::uint64_t frame_size, std::optional<std::uint64_t> lr, std::size_t max_frames)
+{
+    std::vector<stack_frame> out;
+    if (max_frames == 0) return out;
+    out.push_back(stack_frame{pc, sp});
+
+    const auto caller = sp + frame_size;
+    if (!lr && holds(stack_base, stack.size(), caller + stack_lr_save_offset)) lr = read_be_u64_at(stack, stack_base, caller + stack_lr_save_offset);
+    if (!lr || *lr == 0 || *lr > 0xffffffffull) return out;
+
+    const auto rest = walk_stack(stack, stack_base, *lr, caller, max_frames - 1);
+    out.insert(out.end(), rest.begin(), rest.end());
+    return out;
+}
+
 } // namespace opentm::tm_core

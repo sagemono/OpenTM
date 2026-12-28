@@ -6,6 +6,7 @@
 #include <tm_core/elf_symbols.h>
 #include <tm_core/dwarf_line.h>
 #include <tm_core/source_lookup.h>
+#include <tm_core/line_step.h>
 
 #include <QByteArray>
 #include <QHash>
@@ -87,7 +88,7 @@ signals:
     void watchpoint_clear_requested();
     void resume_requested(QList<quint64> thread_ids);
     void halt_requested(QList<quint64> thread_ids);
-    void step_requested(quint64 thread_id, QList<quint64> addresses);
+    void step_requested(quint64 thread_id, QList<quint64> addresses, QList<quint64> others);
     void threads_requested(std::uint32_t pid);
     void modules_requested(std::uint32_t pid);
     void thread_list_refresh_requested();
@@ -107,6 +108,12 @@ private:
     void toggle_breakpoint_here();
     void step_into();
     void step_over();
+    void step_out();
+    bool by_line() const;
+    void step_line(opentm::tm_core::line_stepper::mode mode);
+    void do_step(const opentm::tm_core::line_stepper::action& next);
+    void end_step();
+    opentm::tm_core::step_registers step_registers_now() const;
     void do_resume();
     void do_halt();
     void edit_register(int row, int column);
@@ -134,6 +141,12 @@ private:
     opentm::tm_core::symbol_table     symbols_;
     opentm::tm_core::line_table       lines_;
     opentm::tm_core::source_index     sources_;
+    opentm::tm_core::code_image       program_code_;
+    // while a step by line is on its way; it stops in between without showing that
+    std::optional<opentm::tm_core::line_stepper> stepper_;
+    quint64 step_thread_ = 0;
+    quint64 step_read_   = 0;
+    bool    step_wants_registers_ = false;
 
     quint64                              code_base_ = 0;
     QByteArray                           code_;
@@ -185,6 +198,8 @@ private:
     QPushButton*    resume_btn_   = nullptr;
     QPushButton*    halt_btn_     = nullptr;
     QPushButton*    step_into_btn_ = nullptr;
+    QPushButton*    step_out_btn_  = nullptr;
+    QComboBox*      step_by_       = nullptr;
     QPushButton*    step_over_btn_ = nullptr;
     QPushButton*    bp_btn_        = nullptr;
     QPlainTextEdit* log_view_      = nullptr;

@@ -291,6 +291,17 @@ std::optional<source_location> line_table::find(std::uint64_t address) const {
     return *it;
 }
 
+bool line_table::line_starts_at(std::uint64_t address) const {
+    // GCC gives an address several rows, and the one that counts as a statement need not be the last
+    const auto at = find(address);
+    if (!at || at->address != address) return false;
+    auto it = std::lower_bound(rows_.begin(), rows_.end(), address, [](const source_location& r, std::uint64_t a) { return r.address < a; });
+    for (; it != rows_.end() && it->address == address; ++it) {
+        if (!it->end_of_sequence && it->is_stmt && it->line == at->line && it->file == at->file) return true;
+    }
+    return false;
+}
+
 std::vector<std::uint64_t> line_table::addresses_for(const std::string& file, std::uint32_t line) const
 {
     std::vector<std::uint64_t> out;

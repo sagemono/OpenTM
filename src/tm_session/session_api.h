@@ -82,7 +82,7 @@ public:
     virtual void debug_clear_watchpoint() {}
     virtual void debug_resume(QList<quint64> /*thread_ids*/) {}
     virtual void debug_halt(QList<quint64> /*thread_ids*/) {}
-    virtual void debug_step_to(quint64 /*thread_id*/, QList<quint64> /*addresses*/) {}
+    virtual void debug_step_to(quint64 /*thread_id*/, QList<quint64> /*addresses*/, QList<quint64> /*others*/) {}
     virtual void debug_set_process(std::uint32_t /*pid*/) {}
 
     struct process_summary {

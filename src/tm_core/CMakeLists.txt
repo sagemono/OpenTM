@@ -34,6 +34,8 @@ add_library(tm_core STATIC
     dwarf_line.h
     source_lookup.cpp
     source_lookup.h
+    line_step.cpp
+    line_step.h
 )
 
 set_target_properties(tm_core PROPERTIES AUTOMOC ON)

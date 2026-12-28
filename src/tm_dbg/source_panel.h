@@ -57,6 +57,7 @@ public:
     void set_program(const QString& elf_path, const QStringList& files);
     void clear();
 
+    bool has(const QString& file) const { return !locate(file).isEmpty(); }
     // false if the file is not on this PC
     bool show_line(const QString& file, int line);
     // where the program stands, which may be in no file at all
