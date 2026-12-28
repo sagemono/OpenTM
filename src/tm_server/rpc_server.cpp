@@ -165,6 +165,24 @@ rpc_server::managed* rpc_server::open_target(const QJsonObject& p, QString& err)
         emit log_message(QStringLiteral("target '%1' changed to %2").arg(m->name, QString::fromUtf8(target_type_string(r.type).data())));
     };
 
+    const auto apply_settings = [&](managed* m) {
+        const auto have = m->session->target();
+        if (p.contains("record")) {
+            // re opening with a full record is how the GUI pushes edited
+            // properties (reset mode, MAC, timeouts) into a live session
+            auto updated = r;
+            // opened under another handle: it keeps its identity, and the directory another program chose
+            if (m->handle != handle) {
+                updated.id   = have.id;
+                updated.name = have.name;
+                if (updated.file_server_dir.isEmpty()) updated.file_server_dir = have.file_server_dir;
+            }
+            m->session->set_target(updated);
+        } else if (!r.file_server_dir.isEmpty() && r.file_server_dir != have.file_server_dir) {
+            m->session->set_file_serving_dir(r.file_server_dir);
+        }
+    };
+
     if (auto it = sessions_.constFind(handle); it != sessions_.constEnd()) {
         auto* have_m = *it;
         const auto have = have_m->session->target();
@@ -175,13 +193,7 @@ rpc_server::managed* rpc_server::open_target(const QJsonObject& p, QString& err)
             emit log_message(QStringLiteral("target '%1' moved from %2:%3 to %4:%5, reopening").arg(have_m->name, have.host).arg(have.port).arg(r.host).arg(r.port));
             close_target(handle);
         } else {
-            if (p.contains("record")) {
-                // re opening with a full record is how the GUI pushes edited
-                // properties (reset mode, MAC, timeouts) into a live session
-                have_m->session->set_target(r);
-            } else if (!r.file_server_dir.isEmpty() && r.file_server_dir != have.file_server_dir) {
-                have_m->session->set_file_serving_dir(r.file_server_dir);
-            }
+            apply_settings(have_m);
             if (have_m->name != r.name) {
                 const auto was = have_m->name;
                 have_m->name = r.name;
@@ -200,6 +212,7 @@ rpc_server::managed* rpc_server::open_target(const QJsonObject& p, QString& err)
                 return nullptr;
             }
             if (have.type != r.type) retype(have_m);
+            apply_settings(have_m);
             emit log_message(QStringLiteral("'%1' is already open as '%2' - attaching to that session").arg(handle, have_m->handle));
             return have_m;
         }

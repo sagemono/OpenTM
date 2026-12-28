@@ -27,13 +27,16 @@ add_executable(tm_core_tests
     test_remote_session.cpp
     test_load_after_reset.cpp
     test_tty_stream.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_server/rpc_server.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_server/rpc_server.h
+    test_rpc_server.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/target_properties_xml.cpp
     test_target_properties_xml.cpp
     test_icons_resource.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.qrc
 )
 
-set_target_properties(tm_core_tests PROPERTIES AUTORCC ON)
+set_target_properties(tm_core_tests PROPERTIES AUTORCC ON AUTOMOC ON)
 
 target_link_libraries(tm_core_tests PRIVATE
     tm_core
@@ -49,6 +52,7 @@ target_include_directories(tm_core_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/src
 )
 
+opentm_use_build_info(tm_core_tests)
 opentm_target_speedup(tm_core_tests GUI CATCH2)
 
 include(Catch)
