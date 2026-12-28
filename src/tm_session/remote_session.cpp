@@ -228,18 +228,20 @@ void remote_session::check_server_build() {
 void remote_session::set_target(const target_record& r) {
     record_ = r;
     handle_ = r.id.isEmpty() ? (r.name.isEmpty() ? QStringLiteral("%1:%2").arg(r.host).arg(r.port) : r.name) : r.id;
+    peer_ = QStringLiteral("%1:%2").arg(r.host).arg(r.port);
+    open_state_ = open_state::pending;
+    open_error_.clear();
     check_server_build();   // first, so the reason is on record if the server refuses the target
     // the whole record goes over: the server drives resets, WoL and file
     // serving from its own copy, so a partial one silently loses those settings
     const auto open = ++open_id_;
-    opening_ = true;
-    connect_after_open_ = false;
     rpc_.call(QStringLiteral("target.open"), {{"record", target_record_to_json(r)}},
               [this, open](bool ok, const QJsonObject& reply, const QString& err) {
-        if (open != open_id_) return;   // another target was chosen meanwhile
-        opening_ = false;
-        const bool connect_now = std::exchange(connect_after_open_, false);
+        if (open != open_id_) return;   // the record was sent again meanwhile, that answer counts
+        const bool connect_now = std::exchange(connect_when_open_, false);
         if (!ok) {
+            open_state_ = open_state::failed;
+            open_error_ = err;
             if (connect_now) {
                 connected_ = false;
                 state_     = opentm::tm_core::tcp_connection::state::disconnected;
@@ -248,13 +250,15 @@ void remote_session::set_target(const target_record& r) {
             emit error(QStringLiteral("target.open: %1").arg(err));
             return;
         }
+        open_state_ = open_state::ok;
+        // the server may know this console under another handle
         const auto given = reply.value("target").toString();
         if (!given.isEmpty() && given != handle_) {
             emit log_message(QStringLiteral("    -- attached to session '%1'").arg(given));
             handle_ = given;
         }
         refresh_status();
-        if (connect_now) connect_to_target();
+        if (connect_now) send_connect();
     });
 }
 
@@ -262,7 +266,8 @@ void remote_session::clear_target() {
     record_      = {};
     handle_.clear();
     ++open_id_;
-    opening_ = connect_after_open_ = false;
+    connect_when_open_ = false;
+    open_state_ = open_state::none;
     connected_ = session_ready_ = false;
 }
 
@@ -272,13 +277,23 @@ void remote_session::set_file_serving_dir(const QString& dir) {
 }
 
 void remote_session::connect_to_target() {
-    connected_ = true;
-    state_     = opentm::tm_core::tcp_connection::state::tcp_connecting;
-    if (opening_) {
-        // the server may know this console under another handle, and only its answer tells
-        connect_after_open_ = true;
+    if (open_state_ == open_state::pending) {
+        connect_when_open_ = true;
+        connected_ = true;
+        state_     = opentm::tm_core::tcp_connection::state::tcp_connecting;
+        emit connection_state_changed(state_);
         return;
     }
+    if (open_state_ == open_state::failed) {
+        emit error(QStringLiteral("this target could not be opened on the session server (%1), so there is nothing to connect").arg(open_error_));
+        return;
+    }
+    send_connect();
+}
+
+void remote_session::send_connect() {
+    connected_ = true;
+    state_     = opentm::tm_core::tcp_connection::state::tcp_connecting;
     rpc_.call(QStringLiteral("target.connect"), {{"target", handle_}}, [this](bool ok, const QJsonObject& r, const QString& err) {
         if (!ok) {
             connected_ = false;
@@ -295,7 +310,7 @@ void remote_session::connect_to_target() {
 }
 
 void remote_session::disconnect_from_target() {
-    connect_after_open_ = false;
+    connect_when_open_ = false;
     connected_ = session_ready_ = false;
     send(QStringLiteral("target.disconnect"));
 }

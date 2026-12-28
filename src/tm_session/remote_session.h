@@ -89,6 +89,7 @@ signals:
 
 private:
     void wire_events();
+    void send_connect();
     void refresh_status();
     void check_server_build();
     void adopt_state(const QJsonObject& r);
@@ -98,10 +99,13 @@ private:
     rpc_client    rpc_;
     target_record record_;
     QString       handle_;   // server-side session key, stable across renames
-    bool     server_checked_ = false;
-    quint64  open_id_ = 0;
-    bool     opening_ = false;              // target.open is on its way
-    bool     connect_after_open_ = false;
+    bool          server_checked_ = false;
+
+    enum class open_state { none, pending, ok, failed };
+    open_state    open_state_ = open_state::none;
+    quint64       open_id_ = 0;              // tells the answer to the last target.open from older ones
+    bool          connect_when_open_ = false;
+    QString       open_error_;
     bool          connected_     = false;
     bool          session_ready_ = false;
     QString       peer_;
