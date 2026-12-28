@@ -1,6 +1,7 @@
 #include "debugger_window.h"
 
 #include "debugger_panel.h"
+#include "run_icons.h"
 #include "tty_panel.h"
 
 #include <tm_session/load_reply.h>
@@ -34,6 +35,7 @@
 #include <QStringList>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -78,18 +80,23 @@ void debugger_window::build_ui() {
     select_type(target_.type);
     bar->addWidget(type_box_);
 
-    attach_btn_ = new QPushButton(tr("Attach"), this);
-    bar->addWidget(attach_btn_);
-
-    detach_btn_ = new QPushButton(tr("Detach"), this);
-    detach_btn_->setToolTip(tr("Remove the breakpoints, let the program run on and disconnect from the console, so another tool can use it"));
-    bar->addWidget(detach_btn_);
-    connect(detach_btn_, &QPushButton::clicked, this, &debugger_window::detach);
-
-    load_btn_ = new QPushButton(tr("Load..."), this);
-    load_btn_->setToolTip(tr("Start a program for debugging. It stops at main() or before its first instruction."));
-    bar->addWidget(load_btn_);
-    connect(load_btn_, &QPushButton::clicked, this, &debugger_window::load_program);
+    // the text is not shown, but screen readers use it
+    const auto button = [this, bar](run_icon icon, const QString& name, const QString& what) {
+        auto* b = new QToolButton(this);
+        b->setText(name);
+        b->setIcon(make_run_icon(icon));
+        b->setIconSize(QSize(20, 20));
+        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        b->setAutoRaise(true);
+        b->setToolTip(QStringLiteral("<b>%1</b><br>%2").arg(name, what));
+        bar->addWidget(b);
+        return b;
+    };
+    attach_btn_ = button(run_icon::attach, tr("Attach"), tr("Connect to the console and debug the program that runs there"));
+    detach_btn_ = button(run_icon::detach, tr("Detach"), tr("Remove the breakpoints, let the program run on and disconnect from the console, so another tool can use it"));
+    load_btn_   = button(run_icon::load, tr("Load..."), tr("Start a program for debugging. It stops at main() or before its first instruction."));
+    connect(detach_btn_, &QToolButton::clicked, this, &debugger_window::detach);
+    connect(load_btn_, &QToolButton::clicked, this, &debugger_window::load_program);
 
     auto* symbols_btn = new QPushButton(tr("Symbols..."), this);
     symbols_btn->setToolTip(tr("Load function names from the .elf or the .self it was built into"));
@@ -100,7 +107,7 @@ void debugger_window::build_ui() {
             tr("Executables (*.elf *.self *.prx *.sprx);;All files (*)"));
         if (!path.isEmpty()) panel_->load_symbols(path);
     });
-    connect(attach_btn_, &QPushButton::clicked, this, &debugger_window::attach);
+    connect(attach_btn_, &QToolButton::clicked, this, &debugger_window::attach);
     connect(target_box_->lineEdit(), &QLineEdit::returnPressed, this, &debugger_window::attach);
     connect(target_box_, &QComboBox::currentIndexChanged, this, &debugger_window::follow_target_choice);
     connect(target_box_->lineEdit(), &QLineEdit::textEdited, this, [this](const QString& text) {

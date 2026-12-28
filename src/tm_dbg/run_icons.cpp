@@ -14,6 +14,18 @@ namespace {
 const QColor green(0x2e, 0x9e, 0x4f);
 const QColor blue(0x2f, 0x7f, 0xd6);
 const QColor red(0xd6, 0x3a, 0x3a);
+const QColor amber(0xd9, 0x96, 0x1f);
+
+// half of a plug connection with its cable: round at `back`, flat at `front`
+void draw_plug(QPainter& p, const QColor& c, double cable, double back, double front) {
+    p.setPen(QPen(c, 2.4, Qt::SolidLine, Qt::FlatCap));
+    p.drawLine(QPointF(cable, 12), QPointF(back, 12));
+    QPainterPath body;
+    body.moveTo(front, 6);
+    body.cubicTo(back - (front - back) * 0.25, 6, back - (front - back) * 0.25, 18, front, 18);
+    body.closeSubpath();
+    p.fillPath(body, c);
+}
 
 // on a field of 24 by 24
 void draw(QPainter& p, run_icon what) {
@@ -59,6 +71,29 @@ void draw(QPainter& p, run_icon what) {
         shape(red);
         p.drawEllipse(QPointF(12, 12), 7.5, 7.5);
         break;
+    case run_icon::attach:
+        draw_plug(p, green, 0.5, 4.5, 11.4);
+        draw_plug(p, green, 23.5, 19.5, 12.6);
+        break;
+    case run_icon::detach:
+        draw_plug(p, red, 0, 2.5, 7.5);
+        draw_plug(p, red, 24, 21.5, 16.5);
+        p.setPen(QPen(red, 2, Qt::SolidLine, Qt::FlatCap));
+        p.drawLine(QPointF(7, 9.3), QPointF(11.5, 9.3));
+        p.drawLine(QPointF(7, 14.7), QPointF(11.5, 14.7));
+        break;
+    case run_icon::load: {
+        shape(amber);
+        QPainterPath folder;
+        folder.addRoundedRect(QRectF(2, 6.5, 20, 13.5), 1.5, 1.5);
+        folder.addRoundedRect(QRectF(2, 4, 9, 6), 1.5, 1.5);
+        folder.setFillRule(Qt::WindingFill);
+        QPainterPath start;
+        start.addPolygon(QPolygonF{{9, 8.8}, {16.5, 13.2}, {9, 17.6}});
+        start.closeSubpath();
+        p.drawPath(folder.subtracted(start));
+        break;
+    }
     }
 }
 

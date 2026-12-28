@@ -4,7 +4,7 @@
 
 namespace opentm::tm_ui {
 
-enum class run_icon { resume, halt, step_over, step_into, step_out, breakpoint };
+enum class run_icon { resume, halt, step_over, step_into, step_out, breakpoint, attach, detach, load };
 
 // Drawn rather than loaded, so that they are sharp at any display scale.
 QIcon make_run_icon(run_icon what);

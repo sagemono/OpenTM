@@ -18,7 +18,7 @@ class QLabel;
 class QLineEdit;
 class QDockWidget;
 class QPlainTextEdit;
-class QPushButton;
+class QToolButton;
 
 namespace opentm::tm_ui {
 
@@ -90,9 +90,9 @@ private:
     QLabel*          server_warning_ = nullptr;
     QComboBox*       target_box_  = nullptr;
     QComboBox*       type_box_    = nullptr;
-    QPushButton*     attach_btn_  = nullptr;
-    QPushButton*     detach_btn_  = nullptr;
-    QPushButton*     load_btn_    = nullptr;
+    QToolButton*     attach_btn_  = nullptr;
+    QToolButton*     detach_btn_  = nullptr;
+    QToolButton*     load_btn_    = nullptr;
     QHash<QString, QDockWidget*> docks_;
 };
 
