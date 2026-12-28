@@ -51,6 +51,8 @@ public slots:
     void attach_process();
     void refresh_thread_list();
     void forget_state();
+    // the same, but the console may keep the breakpoints: they are removed when this process is attached again
+    void connection_lost();
 
     void read_memory(quint64 address, quint32 length);
     void write_memory(quint64 address, QByteArray data);
@@ -100,6 +102,8 @@ private:
         set_breakpoint,
         clear_breakpoint,
         clear_step_breakpoint,
+        clear_leftover,
+        leftover_instruction,
         set_watchpoint,
         clear_watchpoint,
         toggle_watchpoint,
@@ -140,6 +144,8 @@ private:
     void send_watchpoint(std::uint32_t mode, kind what);
     void rearm();
     void clear_step_breakpoints();
+    void clear_leftovers();
+    void on_leftover_instruction(const opentm::tm_core::dbgp::response& r, quint64 address);
     bool must_pass(quint64 thread_id) const;
     bool begin_pass(const QList<quint64>& thread_ids, quint64 step_thread = 0, const QList<quint64>& step_targets = {});
     void on_pass_instruction(const opentm::tm_core::dbgp::response& r, std::uint32_t id);
@@ -176,6 +182,11 @@ private:
     QHash<quint64, quint64>          stopped_at_;
     // removal is on its way, so there is nothing to get past any more
     QSet<quint64>                    clearing_;
+    // breakpoints from before the connection was lost, with the real instruction if it is known
+    QHash<quint64, QByteArray> leftovers_;
+    QHash<quint64, QByteArray> restoring_;   // the same while the process is attached again
+    QSet<quint64>  set_when_restored_;
+    std::optional<quint64> leftover_watch_;
 
     // breakpoints and the watchpoint stop before the instruction, so going on hits
     // them again. they have to be off while that one instruction runs

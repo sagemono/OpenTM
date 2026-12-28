@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <tm_core/dbgshl_cmd.h>
 #include <tm_core/dcmp_codec.h>
@@ -40,6 +41,11 @@ struct fake_dex {
     std::uint32_t reset_cmd = 0, reset_bytes = 0, boot_value = 0;
     int  connections = 0, resets = 0, loads = 0;
     int  loads_before_reset = 0;
+    int  attaches = 0;
+    std::uint32_t trap_at = 0;              // a breakpoint; the program keeps it when the connection ends
+    std::uint32_t written_at = 0, written = 0;
+    std::vector<std::uint32_t> watch_off;
+    std::vector<std::uint64_t> reads;
     int  down_ms = 600;
     bool agent_first = false;      // the agent is up before the session is
     bool says_shutdown = false;
@@ -84,6 +90,35 @@ struct fake_dex {
         send(core::deci3_direction::target_to_host, 0x0200, 0x02100000, p);
     }
 
+    // enough of the debug agent for breakpoints; it only clears those of its own connection
+    void debug_agent(const std::vector<std::byte>& p) {
+        const auto cmd = get(p, 0, 4);
+        std::vector<std::byte> data;
+        if (cmd == 0x300) {
+            const auto address = get(p, 20, 4);
+            put(data, 0, 4);
+            put(data, address, 4);
+            for (std::uint32_t at = address; at < address + 0x100; at += 4) put(data, at == trap_at ? 0x7fe00008u : 0xfbe1fff8u, 4);
+        } else if (cmd == 0x502) {
+            trap_at = get(p, 20, 4);
+        } else if (cmd == 0x301) {
+            written_at = get(p, 20, 4);
+            written    = get(p, static_cast<std::size_t>(p.size()) - 5, 4);
+            if (written_at == trap_at) trap_at = 0;
+        } else if (cmd != 0x20000a) {
+            return;
+        }
+        std::vector<std::byte> reply;
+        put(reply, cmd | 0x80000000u, 4);
+        put(reply, get(p, 4, 4), 4);
+        put(reply, static_cast<std::uint32_t>(data.size()), 4);
+        put(reply, get(p, 12, 4), 4);
+        put(reply, 0, 4);
+        reply.insert(reply.end(), data.begin(), data.end());
+        put(reply, 0, 1);
+        send(core::deci3_direction::target_to_host, 0x0200, 0x02100000, reply);
+    }
+
     void restart() {
         ++resets;
         loads_before_reset = loads;
@@ -106,6 +141,10 @@ struct fake_dex {
             rx.erase(rx.begin(), rx.begin() + static_cast<std::ptrdiff_t>(r.consumed));
             const auto& p = r.frame->payload;
             if (r.frame->category == 0x0200 && get(p, 0, 4) == 4) ++loads;
+            if (r.frame->category == 0x0200 && get(p, 0, 4) == 2) ++attaches;
+            if (r.frame->category == 0x0200) debug_agent(p);
+            if (r.frame->category == 0x0200 && get(p, 0, 4) == 0x20000a && (get(p, 20, 4) & 7) == 4) watch_off.push_back(get(p, 20, 4) & ~7u);
+            if (r.frame->category == 0x0200 && get(p, 0, 4) == 0x300) reads.push_back((static_cast<std::uint64_t>(get(p, 16, 4)) << 32) | get(p, 20, 4));
             if (r.frame->category != 0x0020) continue;
             const auto cmd = get(p, 4, 2);
             if (cmd == 0x0102 && agent_first) agent_up();
@@ -275,4 +314,50 @@ TEST_CASE("each type of reset has its command, into any mode", "[load_after_rese
             CHECK(f.console.boot_value == m.value);
         }
     }
+}
+
+TEST_CASE("a process is attached again after a lost connection, also with the same id", "[load_after_reset]") {
+    ensure_app();
+    fixture f;
+    f.console.down_ms = 50;
+    f.session.debug_set_process(0x1000500);
+    REQUIRE(wait_for([&] { return f.console.attaches == 1; }, 2000));
+    f.session.debug_set_process(0x1000500);
+    f.session.debug_set_breakpoint(0x13b38);
+    f.session.debug_set_watchpoint(0x20008, 6);
+    wait_for([] { return false; }, 200);
+    CHECK(f.console.attaches == 1);
+    CHECK(f.console.trap_at == 0x13b38);
+
+    f.console.restart();
+    REQUIRE(wait_for([&] { return f.console.connections == 2 && f.session.is_session_ready(); }, 5000));
+    f.session.debug_set_process(0x1000500);
+    CHECK(wait_for([&] { return f.console.attaches == 2; }, 2000));
+    // the program would stop there for good, and nobody else knows what was there
+    wait_for([] { return false; }, 200);
+    CHECK(f.console.written_at == 0x13b38);
+    CHECK(f.console.written == 0xfbe1fff8u);
+    CHECK(f.console.trap_at == 0);
+    CHECK(f.console.watch_off == std::vector<std::uint32_t>{0x20008});
+}
+
+TEST_CASE("nothing is written to another program that got the same process id", "[load_after_reset]") {
+    ensure_app();
+    fixture f;
+    f.console.down_ms = 50;
+    f.session.debug_set_process(0x1000500);
+    f.session.debug_set_breakpoint(0x13b38);
+    REQUIRE(wait_for([&] { return f.console.trap_at != 0; }, 2000));
+    wait_for([] { return false; }, 100);
+    f.console.trap_at = 0;   // loaded anew
+    f.console.restart();
+    REQUIRE(wait_for([&] { return f.console.connections == 2 && f.session.is_session_ready(); }, 5000));
+
+    f.session.debug_set_process(0x1000500);
+    // set again right away: that one has to stay
+    const bool again = GENERATE(false, true);
+    if (again) f.session.debug_set_breakpoint(0x13b38);
+    wait_for([] { return false; }, 300);
+    CHECK(f.console.written_at == 0);
+    CHECK(f.console.trap_at == (again ? 0x13b38u : 0u));
 }

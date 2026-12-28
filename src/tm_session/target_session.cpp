@@ -131,7 +131,7 @@ void target_session::wire() {
         QTimer::singleShot(0, this, &target_session::end_control_only_session);
     });
     connect(&session_, &session_controller::session_invalidated, this, &session_api::session_invalidated);
-    connect(&session_, &session_controller::session_invalidated, &debug_, &debug_controller::forget_state);
+    connect(&session_, &session_controller::session_invalidated, &debug_, &debug_controller::connection_lost);
     connect(&session_, &session_controller::debug_agent_ready,   this, &session_api::debug_agent_ready);
     connect(&session_, &session_controller::sdk_version_received, this, &session_api::sdk_version_received);
     connect(&session_, &session_controller::status_message,      this, &session_api::status_message);
@@ -255,6 +255,7 @@ void target_session::on_link_state(opentm::tm_core::tcp_connection::state s) {
     }
     if (s == state::disconnected || s == state::error_state) {
         attempt_timer_.stop();
+        debug_.connection_lost();   // the next connection has to attach again, also to the same process id
         // only chase links that were up and went away on their own, until they are back
         if ((was_established_ || reconnect_attempts_ > 0) && !user_disconnected_) schedule_reconnect();
         was_established_ = false;

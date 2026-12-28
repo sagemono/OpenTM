@@ -9,6 +9,7 @@
 #include <tm_core/tcp_connection.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace opentm::tm_ui {
 
@@ -78,6 +79,8 @@ void debug_controller::set_process(std::uint32_t pid) {
     const auto was = pid_;
     pid_ = pid;
     forget_state();
+    leftovers_.clear();
+    leftover_watch_.reset();
     if (was != 0) {
         emit log_message(QStringLiteral("    -- process changed 0x%1 -> 0x%2, dropping breakpoints and thread state").arg(was, 0, 16).arg(pid, 0, 16));
     }
@@ -92,6 +95,7 @@ void debug_controller::attach_process() {
     emit log_message(QStringLiteral("    <- attach process 0x%1").arg(pid_, 0, 16));
     if (send_dbgp(dbgshl::cmd::attach_process, {}, pending{kind::attach, 0, 0, 0}) != 0) {
         attached_pid_ = pid_;
+        clear_leftovers();
     }
     refresh_thread_list();
 }
@@ -121,7 +125,60 @@ void debug_controller::forget_state() {
     pass_.reset();
     stopped_at_.clear();
     clearing_.clear();
+    restoring_.clear();
+    set_when_restored_.clear();
     set_running(false);
+}
+
+void debug_controller::connection_lost() {
+    for (auto address : std::as_const(breakpoints_)) leftovers_.insert(address, originals_.value(address));
+    for (auto address : std::as_const(step_breakpoints_)) {
+        if (!leftovers_.contains(address)) leftovers_.insert(address, originals_.value(address));
+    }
+    for (const auto& p : std::as_const(pending_)) {
+        // the answer is lost, but it may be there
+        if (p.what == kind::set_breakpoint && !leftovers_.contains(p.address)) leftovers_.insert(p.address, originals_.value(p.address));
+        if (p.what == kind::set_watchpoint) leftover_watch_ = p.address;
+    }
+    leftovers_.insert(restoring_);
+    if (watch_mode_ != 0) leftover_watch_ = watch_address_;
+    forget_state();
+}
+
+// The console leaves its traps in the program when a connection ends, and its
+// debug agent does not know them any more on the next one. So the instructions
+// are written back, but only where a trap is: after a restart another program
+// can have the same process id.
+void debug_controller::clear_leftovers() {
+    using namespace opentm::tm_core;
+    restoring_ = std::exchange(leftovers_, {});
+    if (!restoring_.isEmpty()) {
+        emit log_message(QStringLiteral("    -- looking for %1 breakpoint(s) from before the connection was lost").arg(restoring_.size()));
+    }
+    for (auto address : restoring_.keys()) {
+        send_dbgp(dbgshl::cmd::clear_ppu_breakpoint, dbgp::build_breakpoint_body(address), pending{kind::clear_leftover, address, 0, 0});
+        send_dbgp(dbgshl::cmd::read_memory, dbgp::build_read_memory_request_body(chunk_base(address), memory_chunk), pending{kind::leftover_instruction, address, 0, 0});
+    }
+    if (const auto watch = std::exchange(leftover_watch_, std::nullopt)) {
+        send_dbgp(dbgshl::cmd::set_data_watchpoint, dbgp::build_watchpoint_body(*watch, dbgp::watch_off), pending{kind::clear_leftover, *watch, 0, 0});
+    }
+}
+
+void debug_controller::on_leftover_instruction(const opentm::tm_core::dbgp::response& r, quint64 address) {
+    using namespace opentm::tm_core;
+    const auto original = restoring_.take(address);
+    const auto block    = dbgp::parse_read_memory(r);
+    const auto skip     = static_cast<qsizetype>(address - chunk_base(address));
+    if (block && r.result_code == 0 && static_cast<qsizetype>(block->data.size()) >= skip + kTrap.size()) {
+        const QByteArray now(reinterpret_cast<const char*>(block->data.data()) + skip, kTrap.size());
+        if (now == kTrap && original.size() == kTrap.size() && original != kTrap) {
+            emit log_message(QStringLiteral("    <- removing the old breakpoint at 0x%1").arg(address, 0, 16));
+            write_memory(address, original);
+        } else if (now == kTrap) {
+            emit log_message(QStringLiteral("    !! an old breakpoint is still at 0x%1, and what was there is not known. Load the program again to get rid of it").arg(address, 0, 16));
+        }
+    }
+    if (set_when_restored_.remove(address)) set_breakpoint(address);
 }
 
 void debug_controller::set_running(bool on) {
@@ -180,6 +237,10 @@ void debug_controller::write_gpr(quint64 thread_id, unsigned index, quint64 valu
 
 void debug_controller::set_breakpoint(quint64 address) {
     using namespace opentm::tm_core;
+    if (restoring_.contains(address)) {   // or the trap would be taken for the real instruction
+        set_when_restored_.insert(address);
+        return;
+    }
     clearing_.remove(address);
     if (!breakpoints_.contains(address)) {
         send_dbgp(dbgshl::cmd::read_memory, dbgp::build_read_memory_request_body(chunk_base(address), memory_chunk), pending{kind::original_instruction, address, 0, 0});
@@ -678,6 +739,10 @@ void debug_controller::on_frame_received(opentm::tm_core::deci3_frame f) {
         emit breakpoint_removed(p.address, r->result_code);
         break;
     case kind::clear_step_breakpoint:
+    case kind::clear_leftover:
+        break;
+    case kind::leftover_instruction:
+        on_leftover_instruction(*r, p.address);
         break;
     case kind::set_watchpoint:
         if (r->result_code == 0) {
