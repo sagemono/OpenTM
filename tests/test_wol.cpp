@@ -1,7 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <tm_core/arp_lookup.h>
 #include <tm_core/wol.h>
 
+using opentm::tm_core::mac_from_arp_output;
 using opentm::tm_core::parse_mac;
 using opentm::tm_core::format_mac;
 using opentm::tm_core::mac_address;
@@ -27,6 +29,14 @@ TEST_CASE("parse_mac rejects the wrong number of digits", "[wol]") {
     CHECK_FALSE(parse_mac("").has_value());
     CHECK_FALSE(parse_mac("00:11:22:33:44:__").has_value());
     CHECK_FALSE(parse_mac("zz:11:22:33:44:55").has_value());
+}
+
+TEST_CASE("arp output is read on Linux and macOS", "[wol]") {
+    CHECK(mac_from_arp_output("192.0.2.1 dev eth0 lladdr 00:11:22:33:44:55 REACHABLE") == kExpected);
+    CHECK(mac_from_arp_output("? (192.0.2.1) at 0:11:22:33:44:55 on en0 ifscope [ethernet]") == kExpected);
+    CHECK(mac_from_arp_output("? (192.0.2.1) at 0:1:2:a:b:c on en0")
+          == mac_address{0x00, 0x01, 0x02, 0x0a, 0x0b, 0x0c});
+    CHECK_FALSE(mac_from_arp_output("? (192.0.2.1) at (incomplete) on en0").has_value());
 }
 
 TEST_CASE("format_mac round trips through parse_mac", "[wol]") {

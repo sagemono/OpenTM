@@ -9,8 +9,20 @@ if(UNIX AND NOT APPLE)
     )
 endif()
 
+set(_opentm_bindir "${CMAKE_INSTALL_BINDIR}")
+if(APPLE)
+    # The others go inside the window's bundle, so they stay siblings
+    # and share one copy of Qt.
+    set(_opentm_bindir "opentm_app.app/Contents/MacOS")
+    # The link path is how macdeployqt finds Qt; it removes it afterwards.
+    set_target_properties(${OPENTM_RUNTIME_TARGETS} PROPERTIES
+        INSTALL_RPATH "@executable_path/../Frameworks"
+        INSTALL_RPATH_USE_LINK_PATH TRUE
+    )
+endif()
+
 install(TARGETS ${OPENTM_RUNTIME_TARGETS}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    RUNTIME DESTINATION ${_opentm_bindir}
     BUNDLE  DESTINATION .
 )
 

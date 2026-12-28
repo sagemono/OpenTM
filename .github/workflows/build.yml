@@ -68,3 +68,35 @@ jobs:
 
       - name: Unit tests
         run: ctest --preset msvc-release-prebuilt-qt
+
+  macos:
+    # release.yml says why this is an Intel runner with a newer Qt than Windows.
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: lukka/get-cmake@latest
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.10.3'
+          host: mac
+          target: desktop
+          arch: clang_64
+          cache: true
+
+      # Same architectures and minimum macOS as the release build.
+      - name: Configure
+        run: >
+          cmake --preset macos-release
+          "-DCMAKE_PREFIX_PATH=$QT_ROOT_DIR"
+          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+
+      - name: Build
+        run: cmake --build --preset macos-release
+
+      - name: Unit tests
+        run: ctest --preset macos-release

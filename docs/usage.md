@@ -41,6 +41,8 @@ A crashed client is harmless: the socket closes and the console frees everything
 
 ## Scripting with `opentm_cli`
 
+On macOS `opentm_cli`, like `opentm_server` and `opentm_dbg`, is inside the app, in `/Applications/OpenTM.app/Contents/MacOS/`.
+
 `opentm_cli` opens its own connection, does what it is asked, and exits. It needs no server and leaves nothing running, which suits a build step or a CI job.
 
 A post-build step that runs the thing you just compiled and reports whether it passed:

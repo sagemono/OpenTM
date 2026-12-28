@@ -21,6 +21,10 @@ target_link_libraries(opentm_tray
         Qt6::Widgets
 )
 
+if(APPLE)
+    target_link_libraries(opentm_tray PRIVATE "-framework ApplicationServices")
+endif()
+
 target_include_directories(opentm_tray PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
 opentm_use_build_info(opentm_tray)
