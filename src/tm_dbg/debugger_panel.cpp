@@ -1,7 +1,8 @@
 #include "debugger_panel.h"
 #include "run_icons.h"
-#include "tty_panel.h"
 #include "source_panel.h"
+
+#include <tm_ui/panels/console_panel.h>
 
 #include <QAbstractItemView>
 #include <QFontDatabase>
@@ -275,7 +276,12 @@ void debugger_panel::build_ui() {
     connect(bp_view_, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem*, int) { breakpoint_activated(); });
 
-    tty_ = new tty_panel(this);
+    tty_ = new console_panel(this);
+    // the tab from last time; what a program prints is of more interest here than the rest
+    if (!tty_->show_channel(QSettings().value(QStringLiteral("debugger/tty_channel")).toString())) tty_->show_channel(program_channel_name());
+    connect(tty_, &console_panel::channel_changed, this, [](const QString& name) {
+        QSettings().setValue(QStringLiteral("debugger/tty_channel"), name);
+    });
     add_pane(tr("TTY"), QStringLiteral("pane_tty"), tty_, Qt::BottomDockWidgetArea);
 
     log_view_ = new QPlainTextEdit(this);

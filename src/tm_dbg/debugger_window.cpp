@@ -2,12 +2,13 @@
 
 #include "debugger_panel.h"
 #include "run_icons.h"
-#include "tty_panel.h"
 
 #include <tm_session/load_reply.h>
 #include <tm_session/symbol_files.h>
 #include <tm_session/target_address.h>
 #include <tm_ui/load_executable_dialog.h>
+#include <tm_ui/panels/console_panel.h>
+#include <tm_ui/save_text.h>
 
 #include <tm_core/target_type.h>
 
@@ -118,6 +119,10 @@ void debugger_window::build_ui() {
     });
 
     panel_ = new debugger_panel(this);
+    connect(panel_->tty(), &console_panel::save_requested, this, [this] {
+        const auto result = save_text_as(this, panel_->tty()->current_text(), panel_->tty()->current_channel_name());
+        if (!result.isEmpty()) append_log(tr("-- %1").arg(result));
+    });
     build_panes();
     auto* view_menu = menuBar()->addMenu(tr("&View"));
     connect(view_menu, &QMenu::aboutToShow, this, [this, view_menu] {
@@ -753,7 +758,8 @@ void debugger_window::wire_session() {
     connect(d, &debugger_panel::halt_requested,             s, &session_api::debug_halt);
     connect(d, &debugger_panel::step_requested,             s, &session_api::debug_step_to);
     connect(d, &debugger_panel::threads_requested,          s, &session_api::refresh_threads);
-    connect(s, &session_api::tty_stream_text,          d->tty(), &tty_panel::append);
+    connect(s, &session_api::tty_stream_text,          d->tty(), &console_panel::append_stream);
+    connect(s, &session_api::clear_console,            d->tty(), &console_panel::clear);
     connect(d, &debugger_panel::modules_requested,          s, &session_api::refresh_modules);
     // the server sends these to every client, also what another one asked about another process
     connect(s, &session_api::modules_ready, d, [this, d](std::uint32_t pid, const QList<opentm::tm_core::dbgp::prx_info>& modules) {

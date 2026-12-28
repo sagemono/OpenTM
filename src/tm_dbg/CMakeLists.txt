@@ -6,16 +6,25 @@ qt_add_executable(opentm_dbg
     debugger_panel.h
     run_icons.cpp
     run_icons.h
-    tty_panel.cpp
-    tty_panel.h
     source_panel.cpp
     source_panel.h
     ../tm_ui/load_executable_dialog.cpp
     ../tm_ui/load_executable_dialog.h
+    ../tm_ui/find_dialog.cpp
+    ../tm_ui/find_dialog.h
+    ../tm_ui/app_prefs.cpp
+    ../tm_ui/app_prefs.h
+    ../tm_ui/save_text.cpp
+    ../tm_ui/save_text.h
+    ../tm_ui/panels/console_panel.cpp
+    ../tm_ui/panels/console_panel.h
+    ../tm_ui/tty_channel.h
+    ../tm_ui/icons.qrc
 )
 
 set_target_properties(opentm_dbg PROPERTIES
     AUTOMOC ON
+    AUTORCC ON
     WIN32_EXECUTABLE ON
 )
 

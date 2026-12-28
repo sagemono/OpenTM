@@ -22,6 +22,8 @@ Closing the window leaves the consoles connected; reopening from the tray picks 
 
 The GUI drives one session per target, so several consoles can be connected at once and the panels follow whichever is selected. Output from the others is buffered and replayed when you switch back.
 
+The Console of the target manager and the TTY pane of the debugger are the same: "All" has everything, "Program" what a program prints (PPU, PPU (STDERR) and SPU), and any other stream gets a tab as soon as something arrives on it. The stdout of a PSL1GHT program arrives as PPU (STDERR), its stderr as SPU.
+
 ## One console, one owner
 
 The console tracks protocol registration per TCP connection, and it will not give `DBGP` or `DFMP` to a second connection while a first one holds a session. While the GUI is connected, the CLI cannot have that console, and vice versa.

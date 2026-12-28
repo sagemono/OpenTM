@@ -1,30 +1,19 @@
+#include "qt_app.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <tm_dbg/debugger_panel.h>
 #include <tm_dbg/debugger_window.h>
 #include <tm_session/session_api.h>
+#include <tm_ui/panels/console_panel.h>
 
-#include <QApplication>
 #include <QSettings>
-#include <QStandardPaths>
 #include <QTreeWidget>
 
 using namespace opentm::tm_ui;
 using opentm::tm_core::dbgp::ppu_thread_info;
 
 namespace {
-
-void ensure_app() {
-    if (QCoreApplication::instance()) return;
-    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
-    QStandardPaths::setTestModeEnabled(true);
-    static int   argc = 1;
-    static char  name[] = "tm_dbg_tests";
-    static char* argv[] = {name, nullptr};
-    new QApplication(argc, argv);
-    QCoreApplication::setOrganizationName(QStringLiteral("opentm-tests"));
-    QCoreApplication::setApplicationName(QStringLiteral("tm_dbg_tests"));
-}
 
 ppu_thread_info thread(std::uint64_t id, std::uint32_t state) {
     ppu_thread_info t;
@@ -70,4 +59,35 @@ TEST_CASE("threads of another process are not taken over", "[debugger_window]") 
     INFO(shown.join(QLatin1Char(' ')).toStdString());
     CHECK(shown.filter(QStringLiteral("80")).size() >= 1);
     CHECK(shown.filter(QStringLiteral("99")).isEmpty());
+}
+
+TEST_CASE("the debugger shows the output of the program, and remembers the tab", "[debugger_window]") {
+    ensure_app();
+    QSettings().remove(QStringLiteral("debugger/tty_channel"));
+    session_backend in_process;
+    target_record r;
+    r.host = QStringLiteral("127.0.0.1");
+    r.port = 9;
+    r.type = opentm::tm_core::target_type::cfw_dex;
+    {
+        debugger_window w(in_process, r);
+        auto* session = w.findChild<session_api*>();
+        auto* tty     = w.findChild<console_panel*>();
+        REQUIRE(session);
+        REQUIRE(tty);
+        CHECK(tty->current_channel_name() == "Program");
+        emit session->tty_stream_text(0x03, QStringLiteral("out\n"));
+        emit session->tty_stream_text(0x01, QStringLiteral("kernel\n"));
+        emit session->tty_stream_text(0x04, QStringLiteral("err\n"));
+        CHECK(tty->current_text() == "out\nerr\n");
+        CHECK(tty->show_channel(QStringLiteral("SPU")));
+        CHECK(tty->current_text() == "err\n");
+        emit session->clear_console();
+        CHECK(tty->current_text().isEmpty());
+    }
+    {
+        debugger_window w(in_process, r);
+        CHECK(w.findChild<console_panel*>()->current_channel_name() == "SPU");
+    }
+    QSettings().remove(QStringLiteral("debugger/tty_channel"));
 }

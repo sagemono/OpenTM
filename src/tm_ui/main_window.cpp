@@ -16,6 +16,7 @@
 #include "discovery_dialog.h"
 #include "shortcut_settings_dialog.h"
 #include "panels/console_panel.h"
+#include "save_text.h"
 #include "panels/file_explorer_panel.h"
 #include "panels/kernel_explorer_panel.h"
 #include "panels/target_panel.h"
@@ -50,8 +51,6 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QRegularExpression>
-#include <QDateTime>
 #include <QFile>
 #include <QSettings>
 #include <QStackedWidget>
@@ -710,22 +709,8 @@ void main_window::run_from_explorer(target_slot* slot, const QString& kit_path) 
 }
 
 void main_window::save_text_to_file(const QString& text, const QString& suggested_name) {
-    QString name = suggested_name;
-    name.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_.-]")), QStringLiteral("_"));
-    const QString stamp = QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"));
-    const QString suggested = QDir(last_save_dir()).filePath(QStringLiteral("%1-%2.log").arg(name, stamp));
-
-    const auto path = QFileDialog::getSaveFileName(this, tr("Save Log"), suggested, tr("Log files (*.log *.txt);;All files (*.*)"));
-    if (path.isEmpty()) return;
-    set_last_save_dir(QFileInfo(path).absolutePath());
-
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-        stub_status(tr("Could not write %1").arg(path));
-        return;
-    }
-    f.write(text.toUtf8());
-    statusBar()->showMessage(tr("Saved %1").arg(path), 5000);
+    const auto result = save_text_as(this, text, suggested_name);
+    if (!result.isEmpty()) statusBar()->showMessage(result, 5000);
 }
 
 void main_window::open_preferences() {

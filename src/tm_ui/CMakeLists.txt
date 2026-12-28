@@ -18,6 +18,8 @@ qt_add_executable(opentm_app
     app_style.h
     app_prefs.cpp
     app_prefs.h
+    save_text.cpp
+    save_text.h
     discovery_dialog.cpp
     discovery_dialog.h
     load_executable_dialog.cpp

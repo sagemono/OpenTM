@@ -11,7 +11,8 @@ namespace opentm::tm_ui {
 
 struct tty_channel {
     QString name;
-    bool    enabled = true;
+    QString hint;             // tool tip of the tab
+    bool    enabled = true;   // false: the tab comes up as soon as something arrives
 
     QVector<std::uint8_t> streams;
 
@@ -36,6 +37,9 @@ struct tty_channel {
     QVector<filter> filters;
 };
 
+// what a program prints
+inline QString program_channel_name() { return QStringLiteral("Program"); }
+
 inline QVector<tty_channel> default_tty_channels() {
     QVector<tty_channel> out;
 
@@ -45,6 +49,13 @@ inline QVector<tty_channel> default_tty_channels() {
         all.streams.push_back(s);
     }
     out.push_back(all);
+
+    // the names do not tell for sure which stream a program uses, see tty_stream.h
+    tty_channel program;
+    program.name    = program_channel_name();
+    program.hint    = QStringLiteral("PPU, PPU (STDERR) and SPU together. The stdout of a PSL1GHT program arrives as PPU (STDERR), its stderr as SPU.");
+    program.streams = {0x02, 0x03, 0x04};
+    out.push_back(program);
 
     for (std::uint8_t s = 0; s < opentm::tm_core::tty_stream_count; ++s) {
         const auto sv = opentm::tm_core::tty_stream_name(s);

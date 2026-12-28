@@ -58,21 +58,30 @@ opentm_target_speedup(tm_core_tests GUI CATCH2)
 # the debugger window, without a display and without a console
 add_executable(tm_dbg_tests
     test_debugger_window.cpp
+    test_console_panel.cpp
+    qt_app.h
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_window.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_window.h
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_panel.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_panel.h
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/run_icons.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/run_icons.h
-    ${CMAKE_SOURCE_DIR}/src/tm_dbg/tty_panel.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_dbg/tty_panel.h
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/source_panel.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/source_panel.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/find_dialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/find_dialog.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/app_prefs.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/app_prefs.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/panels/console_panel.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/panels/console_panel.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.qrc
 )
 
-set_target_properties(tm_dbg_tests PROPERTIES AUTOMOC ON)
+set_target_properties(tm_dbg_tests PROPERTIES AUTOMOC ON AUTORCC ON)
 
 target_link_libraries(tm_dbg_tests PRIVATE
     tm_core
