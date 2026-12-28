@@ -12,7 +12,7 @@ class QPlainTextEdit;
 namespace opentm::tm_ui {
 
 // What the program prints. One view with a choice of streams, as the names do not tell for sure
-// which one a program uses: on a DEX console both stdout and stderr of a PSL1GHT program came as PPU.
+// which one a program uses, see tty_stream.h.
 class tty_panel : public QWidget {
     Q_OBJECT
 public:

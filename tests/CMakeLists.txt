@@ -26,6 +26,7 @@ add_executable(tm_core_tests
     test_host_path_policy.cpp
     test_remote_session.cpp
     test_load_after_reset.cpp
+    test_tty_stream.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/target_properties_xml.cpp
     test_target_properties_xml.cpp
     test_icons_resource.cpp

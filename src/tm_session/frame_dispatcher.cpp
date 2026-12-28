@@ -198,7 +198,7 @@ void frame_dispatcher::on_frame_received(opentm::tm_core::deci3_frame f) {
         const QByteArray text(reinterpret_cast<const char*>(f.payload.data() + 8), static_cast<int>(f.payload.size() - 8));
         const QString decoded = QString::fromUtf8(text);
         emit tty_text(decoded);
-        emit tty_stream_text(tty_stream_of(be_u32_at(f.payload, 4)), decoded);
+        emit tty_stream_text(tty_stream_of(f.session_b), decoded);
     }
     emit raw_frame(f);
 }

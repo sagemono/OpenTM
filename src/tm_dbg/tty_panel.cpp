@@ -25,7 +25,7 @@ constexpr qsizetype max_length = 2'000'000;
 
 tty_panel::tty_panel(QWidget* parent) : QWidget(parent) {
     streams_ = new QComboBox(this);
-    streams_->setToolTip(tr("Which streams to show. The stderr of a program may arrive as PPU as well."));
+    streams_->setToolTip(tr("Which streams to show. The stdout of a PSL1GHT program arrives as PPU (STDERR), its stderr as SPU."));
     streams_->addItem(tr("Program (PPU, PPU stderr, SPU)"), stream_program);
     streams_->addItem(tr("Everything"), stream_all);
     for (std::uint8_t s = 0; s < opentm::tm_core::tty_stream_count; ++s) {
