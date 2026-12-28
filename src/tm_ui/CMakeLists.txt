@@ -55,6 +55,19 @@ set_target_properties(opentm_app PROPERTIES
     MACOSX_BUNDLE TRUE
 )
 
+if(APPLE)
+    set(_icns "${CMAKE_SOURCE_DIR}/resources/macos/opentm.icns")
+    target_sources(opentm_app PRIVATE "${_icns}")
+    set_source_files_properties("${_icns}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    set_target_properties(opentm_app PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/resources/macos/Info.plist.in"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.ps3dev.opentm"
+        MACOSX_BUNDLE_ICON_FILE "opentm.icns"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+    )
+endif()
+
 target_link_libraries(opentm_app
     PRIVATE
         tm_core

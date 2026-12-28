@@ -75,6 +75,22 @@
       "generator": "Ninja",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+    },
+    {
+      "name": "macos-debug",
+      "displayName": "macOS + Ninja (Debug) - Qt6 from Homebrew or CMAKE_PREFIX_PATH, Catch2 3 fetched if absent",
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
+    },
+    {
+      "name": "macos-release",
+      "displayName": "macOS + Ninja (Release) - Qt6 from Homebrew or CMAKE_PREFIX_PATH, Catch2 3 fetched if absent",
+      "inherits": "base",
+      "generator": "Ninja",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" },
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" }
     }
   ],
   "buildPresets": [
@@ -91,7 +107,9 @@
     { "name": "vs2022-release", "inherits": "parallel", "configurePreset": "vs2022", "configuration": "Release" },
     { "name": "linux-debug",   "inherits": "parallel", "configurePreset": "linux-debug" },
     { "name": "linux-release", "inherits": "parallel", "configurePreset": "linux-release" },
-    { "name": "linux-debug-vcpkg", "inherits": "parallel", "configurePreset": "linux-debug-vcpkg" }
+    { "name": "linux-debug-vcpkg", "inherits": "parallel", "configurePreset": "linux-debug-vcpkg" },
+    { "name": "macos-debug",   "inherits": "parallel", "configurePreset": "macos-debug" },
+    { "name": "macos-release", "inherits": "parallel", "configurePreset": "macos-release" }
   ],
   "testPresets": [
     {
@@ -118,6 +136,16 @@
     {
       "name": "linux-release",
       "configurePreset": "linux-release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "macos-debug",
+      "configurePreset": "macos-debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "macos-release",
+      "configurePreset": "macos-release",
       "output": { "outputOnFailure": true }
     }
   ]

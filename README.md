@@ -41,7 +41,9 @@ Working against real hardware:
 
 
 
-Builds are on the [releases page](../../releases). On Windows, unzip and run `opentm_app.exe`. On Linux, either the `.AppImage` (one file, `chmod +x` and run) or the `.tar.gz` (unpack anywhere, run `bin/opentm_app`). All of them carry their own Qt, so nothing needs installing.
+Builds are on the [releases page](../../releases). On Windows, unzip and run `opentm_app.exe`. On Linux, either the `.AppImage` (one file, `chmod +x` and run) or the `.tar.gz` (unpack anywhere, run `bin/opentm_app`). On macOS (12 or newer, Apple silicon or Intel), open the `.dmg` and drag OpenTM to Applications. All of them carry their own Qt, so nothing needs installing.
+
+The macOS build is not notarized, so macOS blocks the first launch: try to open it once, then allow it under System Settings > Privacy & Security > Open Anyway. It also asks for local network access, which it needs to reach a console.
 
 To build from source, see [Building](docs/building.md).
 
@@ -51,7 +53,7 @@ To build from source, see [Building](docs/building.md).
 |---|---|
 | [Usage](docs/usage.md) | the GUI, the CLI, and how a console is shared |
 | [Reporting a problem](docs/reporting.md) | what to include so a bug can be diagnosed |
-| [Building](docs/building.md) | building from source on Windows and Linux |
+| [Building](docs/building.md) | building from source on Windows, Linux and macOS |
 | [Internals](docs/internals.md) | how the code is put together, and where to add things |
 | [Server protocol](docs/rpc-protocol.md) | driving OpenTM from your own tools |
 

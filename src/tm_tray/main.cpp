@@ -11,8 +11,24 @@
 #include <QSystemTrayIcon>
 #include <QTextStream>
 
+#ifdef Q_OS_MACOS
+#include <ApplicationServices/ApplicationServices.h>
+#endif
+
 int main(int argc, char** argv) {
+#ifdef Q_OS_MACOS
+    // Menu bar only. The tray shares OpenTM.app's Info.plist with the window, so
+    // LSUIElement there would hide both; opt this process out of the Dock instead.
+    // Unset again straight after, or the window we launch would inherit it.
+    constexpr auto kNoForeground = "QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM";
+    qputenv(kNoForeground, "1");
+#endif
     QApplication app(argc, argv);
+#ifdef Q_OS_MACOS
+    qunsetenv(kNoForeground);
+    ProcessSerialNumber psn{0, kCurrentProcess};
+    TransformProcessType(&psn, kProcessTransformToUIElementApplication);
+#endif
     QCoreApplication::setOrganizationName(QStringLiteral("OpenTM"));
     QCoreApplication::setApplicationName(QStringLiteral("OpenTM"));
     opentm::tm_ui::apply_saved_style();

@@ -6,5 +6,6 @@
 *.bmp  binary
 *.png  binary
 *.ico  binary
+*.icns binary
 *.pcap binary
 *.pcapng binary

@@ -30,7 +30,11 @@ QString sibling_executable(const QString& base_name) {
 #endif
     QStringList dirs{QCoreApplication::applicationDirPath()};
 #ifdef Q_OS_MACOS
-    dirs << QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("../../.."));
+    // OpenTM.app holds every binary. In the build tree only the window is a
+    // bundle, so look out of it for the others and into it for the window.
+    const QDir here(QCoreApplication::applicationDirPath());
+    dirs << here.absoluteFilePath(QStringLiteral("../../.."))
+         << here.absoluteFilePath(base_name + QStringLiteral(".app/Contents/MacOS"));
 #endif
     for (const auto& d : dirs) {
         const QFileInfo fi(QDir(d).absoluteFilePath(exe));

@@ -45,6 +45,21 @@ ctest --preset linux-debug
 
 `linux-debug-vcpkg` takes everything from vcpkg instead of the system, and needs `VCPKG_ROOT`.
 
+## macOS
+
+```sh
+xcode-select --install
+brew install cmake ninja qtbase
+
+cmake --preset macos-debug
+cmake --build --preset macos-debug
+ctest --preset macos-debug
+```
+
+`./build.sh release run` works here too. For a Qt from the official installer instead of Homebrew, add `-DCMAKE_PREFIX_PATH=$HOME/Qt/6.8.3/macos` to the first command. Qt older than 6.9 does not link against the macOS 26 SDK, which dropped the AGL framework.
+
+`packaging/deploy-macos.sh` builds `OpenTM.app` with Qt bundled and writes a `.dmg` to `dist/`. It builds for the machine it runs on; `--universal` covers Apple silicon and Intel, but needs a universal Qt, which the official one is and Homebrew's is not. The app is signed ad hoc, not notarized.
+
 ### Catch2
 
 No mainstream distro packages Catch2 3 yet - Fedora, Debian and Ubuntu all still ship 2.x, which the tests do not compile against. So CMake looks for a system Catch2 3, and downloads v3.9.1 during configure when it does not find one. A system copy always wins when there is one.

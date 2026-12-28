@@ -24,23 +24,30 @@ std::optional<mac_address> arp_from_command(const QString& ipv4) {
         {"ip",  {QStringLiteral("neigh"), QStringLiteral("show"), ipv4}},
         {"arp", {QStringLiteral("-n"), ipv4}},
     };
-    static const QRegularExpression mac_re(
-        QStringLiteral("([0-9a-fA-F]{1,2}(?::[0-9a-fA-F]{1,2}){5})"));
-
     for (const auto& probe : kProbes) {
         QProcess p;
         p.start(QString::fromLatin1(probe.exe), probe.args);
         if (!p.waitForFinished(1500)) { p.kill(); continue; }
         const auto out = QString::fromLocal8Bit(p.readAllStandardOutput());
-        const auto m = mac_re.match(out);
-        if (!m.hasMatch()) continue;
-        if (auto mac = parse_mac(m.captured(1).toStdString())) return mac;
+        if (auto mac = mac_from_arp_output(out)) return mac;
     }
     return std::nullopt;
 }
 #endif
 
 } // namespace
+
+std::optional<mac_address> mac_from_arp_output(const QString& out) {
+    static const QRegularExpression mac_re(
+        QStringLiteral("([0-9a-fA-F]{1,2}(?::[0-9a-fA-F]{1,2}){5})"));
+    const auto m = mac_re.match(out);
+    if (!m.hasMatch()) return std::nullopt;
+
+    // macOS and the BSDs drop leading zeros: 0:1b:2:3:4:5
+    auto octets = m.captured(1).split(QLatin1Char(':'));
+    for (auto& o : octets) o = o.rightJustified(2, QLatin1Char('0'));
+    return parse_mac(octets.join(QLatin1Char(':')).toStdString());
+}
 
 std::optional<mac_address> arp_lookup(const QString& ipv4) {
     QHostAddress addr;

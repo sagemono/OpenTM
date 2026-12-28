@@ -158,8 +158,68 @@ jobs:
           path: dist/*.zip
           if-no-files-found: error
 
+  macos:
+    # Not macos-latest: Qt 6.8 links the AGL framework, which the macOS 26 SDK
+    # no longer has. Moving past this image means moving to a newer Qt.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: lukka/get-cmake@latest
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: mac
+          target: desktop
+          arch: clang_64
+          cache: true
+
+      # Qt's own macOS binaries are universal, so one build covers Apple
+      # silicon and Intel. 12.0 is the oldest macOS Qt 6.8 supports.
+      - name: Build, test and package
+        run: ./packaging/deploy-macos.sh --universal --min-macos 12.0 --test
+
+      - name: Smoke-test the package
+        run: |
+          set -euo pipefail
+          mnt="$RUNNER_TEMP/mnt"
+          hdiutil attach dist/*.dmg -nobrowse -readonly -mountpoint "$mnt"
+          cp -R "$mnt/OpenTM.app" "$RUNNER_TEMP/"
+          hdiutil detach "$mnt"
+
+          # Nothing may be picked up from the Qt this was built with.
+          mv "$QT_ROOT_DIR" "$QT_ROOT_DIR.hidden"
+          unset QT_PLUGIN_PATH DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH
+
+          bin="$RUNNER_TEMP/OpenTM.app/Contents/MacOS"
+          codesign --verify --deep --strict "$RUNNER_TEMP/OpenTM.app"
+          "$bin/opentm_cli" --help >/dev/null
+          echo "opentm_cli runs"
+          "$bin/opentm_server" --help >/dev/null
+          echo "opentm_server runs"
+
+          "$bin/opentm_app" --standalone >gui.log 2>&1 &
+          pid=$!
+          sleep 8
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "FAIL: opentm_app exited early"; cat gui.log; exit 1
+          fi
+          kill "$pid"
+          echo "opentm_app starts"
+          mv "$QT_ROOT_DIR.hidden" "$QT_ROOT_DIR"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: opentm-macos-universal
+          path: dist/*.dmg
+          if-no-files-found: error
+
   publish:
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
