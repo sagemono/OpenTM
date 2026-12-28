@@ -5,6 +5,7 @@
 #include <tm_core/ppc_stack.h>
 #include <tm_core/elf_symbols.h>
 #include <tm_core/dwarf_line.h>
+#include <tm_core/source_lookup.h>
 
 #include <QByteArray>
 #include <QHash>
@@ -32,6 +33,8 @@ class QTreeWidgetItem;
 
 namespace opentm::tm_ui {
 
+class source_panel;
+
 class debugger_panel : public QWidget {
     Q_OBJECT
 public:
@@ -52,6 +55,8 @@ public:
     void clear_symbols();
 
     void set_supported(bool on, const QString& why = {});
+    // for the next process: go on to main() as soon as it can be resumed
+    void set_run_to_main(bool on) { run_to_main_ = on; }
 
 public slots:
     void on_threads_ready(std::uint32_t pid, QList<opentm::tm_core::dbgp::ppu_thread_info> threads);
@@ -92,7 +97,12 @@ private:
     void add_pane(const QString& title, const QString& id, QWidget* body, Qt::DockWidgetArea area);
     void refresh_actions();
     void go_to_address();
-    void show_code_at(quint64 address);
+    void show_code_at(quint64 address, quint64 source_address = 0);
+    void show_source_at(quint64 address);
+    void refresh_source();
+    void toggle_breakpoint_at_line(const QString& file, int line);
+    void start_run_to_main();
+    void end_run_to_main();
     void request_disassembly(quint64 address);
     void toggle_breakpoint_here();
     void step_into();
@@ -123,6 +133,7 @@ private:
     opentm::tm_core::ppc_disassembler disasm_;
     opentm::tm_core::symbol_table     symbols_;
     opentm::tm_core::line_table       lines_;
+    opentm::tm_core::source_index     sources_;
 
     quint64                              code_base_ = 0;
     QByteArray                           code_;
@@ -150,11 +161,15 @@ private:
     std::optional<opentm::tm_core::ppc_insn> pc_insn_;
     quint64 focus_address_ = 0;
     quint64 step_from_ = 0;
+    bool    run_to_main_ = false;
+    quint64 main_breakpoint_ = 0;   // ours, gone once the program stops
+    bool    main_started_ = false;
 
     bool                                 have_regs_ = false;
 
     QLineEdit*      address_edit_ = nullptr;
     QTreeWidget*    code_view_    = nullptr;
+    source_panel*   source_       = nullptr;
     QTableWidget*   regs_view_    = nullptr;
     QTreeWidget*    threads_view_ = nullptr;
     QTreeWidget*    modules_view_ = nullptr;

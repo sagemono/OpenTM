@@ -32,6 +32,8 @@ add_library(tm_core STATIC
     elf_image.h
     dwarf_line.cpp
     dwarf_line.h
+    source_lookup.cpp
+    source_lookup.h
 )
 
 set_target_properties(tm_core PROPERTIES AUTOMOC ON)

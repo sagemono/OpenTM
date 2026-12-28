@@ -1,4 +1,5 @@
 #include "dwarf_line.h"
+#include "source_lookup.h"
 
 #include <algorithm>
 
@@ -168,7 +169,6 @@ bool line_table::run_unit(std::span<const std::byte> unit, std::string* error) {
     const std::uint8_t max_ops = (version >= 4) ? r.u8() : 1;
     (void)max_ops;
     const auto default_is_stmt = r.u8();
-    (void)default_is_stmt;
     const auto line_base  = static_cast<std::int8_t>(r.u8());
     const auto line_range = r.u8();
     const auto opcode_base = r.u8();
@@ -200,18 +200,20 @@ bool line_table::run_unit(std::span<const std::byte> unit, std::string* error) {
         if (index >= files.size()) return {};
         const auto& f = files[index];
         const auto dir = (f.dir < dirs.size()) ? dirs[f.dir] : std::string();
-        return join(dir, f.name);
+        return normal_path(join(dir, f.name));
     };
 
     struct state {
         std::uint64_t address = 0;
         std::uint64_t file = 1;
         std::int64_t  line = 1;
+        bool          is_stmt = true;
     };
-    state s;
+    const state fresh{.is_stmt = default_is_stmt != 0};
+    state s = fresh;
     auto emit_row = [&] {
         if (s.line > 0 && s.address != 0) {
-            rows_.push_back(source_location{file_name(s.file), static_cast<std::uint32_t>(s.line), s.address});
+            rows_.push_back(source_location{file_name(s.file), static_cast<std::uint32_t>(s.line), s.address, false, s.is_stmt});
         }
     };
 
@@ -238,7 +240,7 @@ bool line_table::run_unit(std::span<const std::byte> unit, std::string* error) {
                 if (s.address != 0) {
                     rows_.push_back(source_location{std::string(), 0, s.address, true});
                 }
-                s = state{};
+                s = fresh;
             } else if (sub == DW_LNE_set_address) {
                 s.address = (length >= 9) ? r.be64() : r.be32();
             } else if (sub == DW_LNE_define_file) {
@@ -259,7 +261,7 @@ bool line_table::run_unit(std::span<const std::byte> unit, std::string* error) {
         case DW_LNS_advance_line:      s.line += r.sleb(); break;
         case DW_LNS_set_file:          s.file = r.uleb(); break;
         case DW_LNS_set_column:        r.uleb(); break;
-        case DW_LNS_negate_stmt:       break;
+        case DW_LNS_negate_stmt:       s.is_stmt = !s.is_stmt; break;
         case DW_LNS_set_basic_block:   break;
         case DW_LNS_const_add_pc:
             if (line_range != 0) {

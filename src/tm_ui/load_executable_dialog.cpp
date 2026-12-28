@@ -130,6 +130,11 @@ load_executable_dialog::load_executable_dialog(const QString& default_app_home, 
             row->addStretch(1);
             g->addLayout(row);
         }
+        run_to_main_check_ = new QCheckBox(tr("Run to &main()"), this);
+        run_to_main_check_->setToolTip(tr("Stop at the first line of main() instead of the program's very first instruction, which is startup code without sources"));
+        run_to_main_check_->setChecked(true);
+        run_to_main_check_->hide();
+        g->addWidget(run_to_main_check_);
 
         outer->addWidget(grp);
     }
@@ -167,6 +172,7 @@ void load_executable_dialog::force_debugging() {
     enable_debug_check_->setEnabled(false);
     disable_ppu_check_->setChecked(false);
     disable_ppu_check_->setEnabled(false);
+    run_to_main_check_->show();
 }
 
 void load_executable_dialog::done(int result) {
@@ -193,6 +199,7 @@ void load_executable_dialog::save_state() const {
     s.setValue("enable_debug_module",  enable_debug_check_->isChecked());
     s.setValue("disable_ppu_debug",    disable_ppu_check_->isChecked());
     s.setValue("disable_spu_debug",    disable_spu_check_->isChecked());
+    s.setValue("run_to_main",          run_to_main_check_->isChecked());
     s.setValue("geometry",             const_cast<load_executable_dialog*>(this)->saveGeometry());
     s.endGroup();
 }
@@ -238,6 +245,8 @@ void load_executable_dialog::restore_state() {
         enable_debug_check_->setChecked(s.value("enable_debug_module").toBool());
     if (s.contains("disable_ppu_debug"))
         disable_ppu_check_->setChecked(s.value("disable_ppu_debug").toBool());
+    if (s.contains("run_to_main"))
+        run_to_main_check_->setChecked(s.value("run_to_main").toBool());
     if (s.contains("disable_spu_debug"))
         disable_spu_check_->setChecked(s.value("disable_spu_debug").toBool());
 
@@ -288,6 +297,7 @@ load_executable_dialog::result load_executable_dialog::selection() const {
     r.enable_debug_module = enable_debug_check_->isChecked();
     r.disable_ppu_debug   = disable_ppu_check_->isChecked();
     r.disable_spu_debug   = disable_spu_check_->isChecked();
+    r.run_to_main         = !run_to_main_check_->isHidden() && run_to_main_check_->isChecked();
     r.cmdline             = cmdline_edit_->text().trimmed();
 
     if (device_check_->isChecked()) {

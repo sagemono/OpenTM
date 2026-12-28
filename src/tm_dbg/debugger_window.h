@@ -44,6 +44,7 @@ private:
         QString      path;
         QString      serve_dir;   // empty = leave as it is
         bool         on_console = false;
+        bool         run_to_main = false;
         load_options options;
     };
     enum class detach_step { none, asking, releasing, disconnecting };

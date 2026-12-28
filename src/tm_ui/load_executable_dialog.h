@@ -27,6 +27,7 @@ public:
         bool enable_debug_module = false;
         bool disable_ppu_debug   = false;
         bool disable_spu_debug   = false;
+        bool run_to_main         = false;   // only offered with force_debugging()
     };
 
     explicit load_executable_dialog(const QString& default_app_home = {}, const QString& default_home = {}, QWidget* parent = nullptr);
@@ -76,6 +77,7 @@ private:
     QCheckBox*    enable_debug_check_  = nullptr;
     QCheckBox*    disable_ppu_check_   = nullptr;
     QCheckBox*    disable_spu_check_   = nullptr;
+    QCheckBox*    run_to_main_check_   = nullptr;
 };
 
 } // namespace opentm::tm_ui

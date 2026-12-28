@@ -1,4 +1,5 @@
 #include "debugger_panel.h"
+#include "source_panel.h"
 
 #include <QAbstractItemView>
 #include <QFontDatabase>
@@ -16,6 +17,7 @@
 #include <QToolBar>
 
 #include <algorithm>
+#include <utility>
 #include <QSplitter>
 #include <QStringList>
 #include <QComboBox>
@@ -82,7 +84,8 @@ void debugger_panel::build_ui() {
     bar->addWidget(new QLabel(tr("Address "), this));
 
     address_edit_ = new QLineEdit(this);
-    address_edit_->setPlaceholderText(QStringLiteral("0x10700"));
+    address_edit_->setPlaceholderText(tr("0x10700 or main"));
+    address_edit_->setToolTip(tr("An address in hex or the name of a function"));
     address_edit_->setMaximumWidth(180);
     bar->addWidget(address_edit_);
 
@@ -116,6 +119,13 @@ void debugger_panel::build_ui() {
     code_view_->setColumnWidth(col_marker, 28);
     code_view_->setColumnWidth(col_address, 150);
     code_view_->setColumnWidth(col_opcode, 90);
+    code_view_->setColumnWidth(col_text, 200);
+    code_view_->setColumnWidth(col_symbol, 160);
+
+    source_ = new source_panel(this);
+    add_pane(tr("Source"), QStringLiteral("pane_source"), source_, Qt::TopDockWidgetArea);
+    connect(source_, &source_panel::file_shown, this, &debugger_panel::refresh_source);
+    connect(source_, &source_panel::breakpoint_toggled, this, &debugger_panel::toggle_breakpoint_at_line);
 
     regs_view_ = new QTableWidget(this);
     regs_view_->setFont(mono);
@@ -252,6 +262,7 @@ QWidget* debugger_panel::code_widget() const { return code_view_; }
 
 void debugger_panel::refresh_breakpoints() {
     if (!bp_view_) return;
+    refresh_source();
     bp_view_->clear();
     auto sorted = breakpoints_.values();
     std::sort(sorted.begin(), sorted.end());
@@ -388,23 +399,101 @@ quint64 debugger_panel::selected_address() const {
 }
 
 void debugger_panel::go_to_address() {
-    bool ok = false;
     auto text = address_edit_->text().trimmed();
-    if (text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive)) text = text.mid(2);
     if (text.isEmpty()) return;
-    const auto address = text.toULongLong(&ok, 16);
-    if (!ok) {
-        emit log_message(tr("!! debugger: '%1' is not a hex address").arg(address_edit_->text()));
+
+    // a name first, as "add" is a hex number as well
+    const auto named = opentm::tm_core::functions_named(symbols_, text.toStdString());
+    if (!named.empty()) {
+        if (named.size() > 1) {
+            QStringList others;
+            for (std::size_t i = 1; i < named.size() && i < 10; ++i) others << QStringLiteral("%1 (%2)").arg(QString::fromStdString(named[i]->name), hex64(named[i]->address));
+            emit log_message(tr("-- %1 functions are called '%2'. This is %3, the others: %4%5").arg(named.size()).arg(text, QString::fromStdString(named[0]->name), others.join(QStringLiteral(", ")), named.size() > 10 ? QStringLiteral(", ...") : QString()));
+        }
+        show_code_at(named[0]->address);
         return;
     }
-    request_disassembly(address);
+
+    bool ok = false;
+    const auto digits = text.startsWith(QStringLiteral("0x"), Qt::CaseInsensitive) ? text.mid(2) : text;
+    const auto address = digits.toULongLong(&ok, 16);
+    if (!ok) {
+        emit log_message(has_symbols() ? tr("!! debugger: '%1' is neither a function nor a hex address").arg(text) : tr("!! debugger: '%1' is not a hex address, and there are no symbols to look for a function").arg(text));
+        return;
+    }
+    show_code_at(address & ~quint64{3});
 }
 
 void debugger_panel::request_disassembly(quint64 address) {
     emit memory_requested(address, kCodeWindow);
 }
 
-void debugger_panel::show_code_at(quint64 address) {
+void debugger_panel::show_source_at(quint64 address) {
+    const auto at = lines_.find(address);
+    if (at) source_->show_line(QString::fromStdString(at->file), static_cast<int>(at->line));
+}
+
+// the marks of the file that is shown, and where the program stands
+void debugger_panel::refresh_source() {
+    const auto here = stopped_ || (have_regs_ && !running_) ? lines_.find(pc_) : std::nullopt;
+    source_->set_current(here ? QString::fromStdString(here->file) : QString(), here ? static_cast<int>(here->line) : 0);
+
+    const auto file = source_->file().toStdString();
+    QSet<int> code, stops;
+    for (auto line : sources_.lines_with_code(file)) code.insert(static_cast<int>(line));
+    for (auto address : breakpoints_) {
+        const auto at = lines_.find(address);
+        if (at && at->file == file) stops.insert(static_cast<int>(at->line));
+    }
+    source_->set_marks(code, stops);
+}
+
+void debugger_panel::toggle_breakpoint_at_line(const QString& file, int line) {
+    if (!supported_ || process_threads().isEmpty()) {
+        emit log_message(tr("-- no program is loaded, so there is nothing to set a breakpoint in"));
+        return;
+    }
+    QList<quint64> there;
+    for (auto address : breakpoints_) {
+        const auto at = lines_.find(address);
+        if (at && QString::fromStdString(at->file) == file && static_cast<int>(at->line) == line) there.append(address);
+    }
+    if (!there.isEmpty()) {
+        for (auto address : there) emit breakpoint_clear_requested(address);
+        return;
+    }
+    const auto place = sources_.place_for(file.toStdString(), static_cast<std::uint32_t>(line));
+    if (!place) {
+        emit log_message(tr("-- there is no code at or after line %1").arg(line));
+        return;
+    }
+    if (static_cast<int>(place->line) != line) emit log_message(tr("-- line %1 has no code, taking line %2").arg(line).arg(place->line));
+    for (auto address : place->addresses) {
+        if (!breakpoints_.contains(address)) emit breakpoint_add_requested(address);
+    }
+}
+
+void debugger_panel::start_run_to_main() {
+    run_to_main_ = false;
+    const auto named = opentm::tm_core::functions_named(symbols_, "main");
+    if (named.empty() || named[0]->name != "main") {
+        emit log_message(tr("-- there is no symbol for main(), so the program stays at its first instruction"));
+        return;
+    }
+    if (named[0]->address == pc_) return;
+    main_breakpoint_ = named[0]->address;
+    main_started_    = false;
+    emit log_message(tr("-- running to main() at %1").arg(hex64(main_breakpoint_)));
+    emit breakpoint_add_requested(main_breakpoint_);   // on_breakpoint_added goes on
+}
+
+void debugger_panel::end_run_to_main() {
+    if (main_breakpoint_ == 0) return;
+    emit breakpoint_clear_requested(std::exchange(main_breakpoint_, 0));
+}
+
+void debugger_panel::show_code_at(quint64 address, quint64 source_address) {
+    show_source_at(source_address != 0 ? source_address : address);
     focus_address_ = address;
     const quint64 chunk = 0x100;
     const auto base = (address >= chunk) ? ((address - chunk) & ~(chunk - 1)) : 0;
@@ -450,6 +539,8 @@ QString debugger_panel::symbol_for(quint64 address) const {
 void debugger_panel::clear_symbols() {
     symbols_ = {};
     lines_   = {};
+    sources_.clear();
+    source_->clear();
     refresh_breakpoints();
     redraw_disassembly();
     refresh_actions();
@@ -469,6 +560,15 @@ bool debugger_panel::load_symbols(const QString& path, QString* error) {
         emit log_message(tr("-- %1 source line rows").arg(lines_.size()));
     } else {
         emit log_message(tr("-- no source lines: %1").arg(QString::fromStdString(line_err)));
+    }
+    sources_.build(lines_, symbols_);
+    QStringList files;
+    for (const auto& f : sources_.files()) files << QString::fromStdString(f);
+    source_->set_program(path, files);
+    if (have_regs_ && lines_.find(pc_)) {
+        show_source_at(pc_);
+    } else if (const auto main = opentm::tm_core::functions_named(symbols_, "main"); !main.empty()) {
+        show_source_at(main[0]->address);
     }
 
     refresh_breakpoints();
@@ -517,8 +617,11 @@ void debugger_panel::show_callstack(quint64 base, const QByteArray& stack) {
         item->setText(0, QString::number(level++));
         item->setText(1, hex64(f.address));
         item->setText(2, symbol_for(f.address));
-        item->setText(3, source_for(f.address));
-        item->setToolTip(3, source_for(f.address, true));
+        // a caller goes on after its call, which can be the next line already
+        const auto in_line = level > 1 ? f.address - 4 : f.address;
+        item->setData(3, Qt::UserRole, QVariant::fromValue<qulonglong>(in_line));
+        item->setText(3, source_for(in_line));
+        item->setToolTip(3, source_for(in_line, true));
         item->setText(4, hex64(f.frame));
     }
     for (int c = 0; c < stack_view_->columnCount(); ++c) stack_view_->resizeColumnToContents(c);
@@ -529,7 +632,7 @@ void debugger_panel::stack_frame_activated() {
     if (!item) return;
     bool ok = false;
     const auto address = item->data(1, Qt::UserRole).toULongLong(&ok);
-    if (ok && address != 0) show_code_at(address);
+    if (ok && address != 0) show_code_at(address, item->data(3, Qt::UserRole).toULongLong());
 }
 
 void debugger_panel::go_to_memory() {
@@ -640,9 +743,20 @@ void debugger_panel::toggle_breakpoint_here() {
 }
 
 void debugger_panel::on_breakpoint_added(quint64 address, quint32 status) {
+    if (address == main_breakpoint_ && address != 0 && !main_started_) {
+        if (status == 0 || status == 0xffffffffu) {
+            main_started_ = true;
+            breakpoints_.insert(address);
+            refresh_breakpoints();
+            do_resume();
+            return;
+        }
+        main_breakpoint_ = 0;
+    }
     if (status == 0xffffffffu) {
         breakpoints_.insert(address);
         emit log_message(tr("-- a breakpoint was already set at %1 (left from an earlier session); it is listed now, press again to remove it").arg(hex64(address)));
+        refresh_breakpoints();
         redraw_disassembly();
         return;
     }
@@ -760,8 +874,10 @@ void debugger_panel::on_thread_stopped(quint64 thread_id, quint64 address, quint
 
     emit log_message(tr("    ** debugger: thread %1 stopped at %2: %3").arg(hex_short(thread_id), hex64(address), QString::fromLatin1(opentm::tm_core::dbgp::stop_reason_name(reason))));
 
+    end_run_to_main();
     emit registers_requested(thread_id);
     show_code_at(address);
+    refresh_source();
     refresh_actions();
 }
 
@@ -770,6 +886,7 @@ void debugger_panel::on_halt_finished(quint32 status) {
         emit log_message(tr("!! debugger: halt refused (status 0x%1)").arg(status, 8, 16, QChar('0')));
         return;
     }
+    end_run_to_main();
     emit log_message(tr("-- halted; re-reading thread states"));
     halt_settle_retries_ = 5;
     emit thread_list_refresh_requested();
@@ -778,6 +895,7 @@ void debugger_panel::on_halt_finished(quint32 status) {
 void debugger_panel::on_running_changed(bool running) {
     running_ = running;
     if (running) stopped_ = false;
+    refresh_source();
     refresh_actions();
 }
 
@@ -800,6 +918,8 @@ void debugger_panel::on_registers_ready(quint64 thread_id, opentm::tm_core::dbgp
         const bool moved = (regs.pc != pc_);
         pc_ = regs.pc;
         address_edit_->setText(hex64(pc_));
+        refresh_source();
+        if (run_to_main_ && !running_ && !all_threads_.isEmpty()) start_run_to_main();
         // fetch the code around the PC unless we are already looking at it
         const bool have_it = !insns_.empty() && pc_ >= insns_.front().address && pc_ <= insns_.back().address;
         if (moved || !have_it) {
@@ -992,6 +1112,8 @@ void debugger_panel::thread_selected() {
 void debugger_panel::release_process() {
     if (!supported_) return;
 
+    run_to_main_     = false;
+    main_breakpoint_ = 0;
     for (auto address : breakpoints_) emit breakpoint_clear_requested(address);
     breakpoints_.clear();
     if (watch_mode_ != 0) emit watchpoint_clear_requested();
@@ -1023,11 +1145,12 @@ void debugger_panel::on_session_invalidated() {
     reported_state_  = 0xffffffffu;
     breakpoints_.clear();
     watch_mode_ = 0;
+    main_breakpoint_ = 0;
+    have_regs_ = false;
+    stopped_   = false;
     refresh_breakpoints();
     insns_.clear();
     code_.clear();
-    have_regs_ = false;
-    stopped_   = false;
     running_   = false;
     pc_        = 0;
     thread_id_ = 0;

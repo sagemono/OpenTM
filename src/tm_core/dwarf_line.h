@@ -15,6 +15,7 @@ struct source_location {
     std::uint32_t line = 0;
     std::uint64_t address = 0;
     bool          end_of_sequence = false;
+    bool          is_stmt = true;   // a good place to stop for this line
 };
 
 class line_table {

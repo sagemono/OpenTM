@@ -55,7 +55,7 @@ debugger_window::~debugger_window() = default;
 
 void debugger_window::build_ui() {
     setWindowTitle(tr("OpenTM Debugger"));
-    resize(1100, 720);
+    resize(1200, 900);
 
     auto* bar = addToolBar(tr("Target"));
     bar->setMovable(false);
@@ -84,7 +84,7 @@ void debugger_window::build_ui() {
     connect(detach_btn_, &QPushButton::clicked, this, &debugger_window::detach);
 
     load_btn_ = new QPushButton(tr("Load..."), this);
-    load_btn_->setToolTip(tr("Start a program for debugging. It stops before its first instruction."));
+    load_btn_->setToolTip(tr("Start a program for debugging. It stops at main() or before its first instruction."));
     bar->addWidget(load_btn_);
     connect(load_btn_, &QPushButton::clicked, this, &debugger_window::load_program);
 
@@ -178,7 +178,9 @@ void debugger_window::build_panes() {
     addToolBarBreak();
     addToolBar(panel_->run_toolbar());
     auto* code = panel_->code_widget();
-    code->setMinimumSize(420, 260);
+    code->setMinimumSize(420, 120);
+    // the panes at the right keep the full height
+    setCorner(Qt::TopRightCorner, Qt::RightDockWidgetArea);
     setCentralWidget(code);
 
     for (const auto& pane : panel_->panes()) {
@@ -194,7 +196,7 @@ void debugger_window::build_panes() {
 }
 
 QStringList debugger_window::pane_order() {
-    return {QStringLiteral("pane_registers"), QStringLiteral("pane_memory"),
+    return {QStringLiteral("pane_source"),    QStringLiteral("pane_registers"), QStringLiteral("pane_memory"),
             QStringLiteral("pane_callstack"), QStringLiteral("pane_threads"),
             QStringLiteral("pane_modules"),   QStringLiteral("pane_process"),
             QStringLiteral("pane_breakpoints"), QStringLiteral("pane_log")};
@@ -202,6 +204,12 @@ QStringList debugger_window::pane_order() {
 
 void debugger_window::reset_layout() {
     auto at = [this](const QString& id) { return docks_.value(id); };
+    if (auto* d = at(QStringLiteral("pane_source"))) {
+        d->setFloating(false);
+        d->show();
+        addDockWidget(Qt::TopDockWidgetArea, d);
+        resizeDocks({d}, {360}, Qt::Vertical);
+    }
     for (const auto& id : {QStringLiteral("pane_registers"), QStringLiteral("pane_memory")}) {
         if (auto* d = at(id)) { d->setFloating(false); d->show(); addDockWidget(Qt::RightDockWidgetArea, d); }
     }
@@ -221,13 +229,13 @@ void debugger_window::reset_layout() {
 
 void debugger_window::save_layout() {
     QSettings s;
-    s.setValue(QStringLiteral("debugger/panes"), saveState(3));
+    s.setValue(QStringLiteral("debugger/panes"), saveState(4));
 }
 
 void debugger_window::restore_layout() {
     QSettings s;
     const auto state = s.value(QStringLiteral("debugger/panes")).toByteArray();
-    if (!state.isEmpty()) restoreState(state, 3);
+    if (!state.isEmpty()) restoreState(state, 4);
 }
 
 void debugger_window::append_log(const QString& line) {
@@ -360,6 +368,7 @@ void debugger_window::drop_session() {
     pid_ = 0;
     detach_ = detach_step::none;
     pending_load_.reset();
+    panel_->set_run_to_main(false);
     panel_->on_session_invalidated();
     refresh_buttons();
 }
@@ -525,6 +534,7 @@ void debugger_window::load_program() {
     p.path       = r.path;
     p.on_console = r.is_device_path;
     p.serve_dir  = !r.file_serving_dir.isEmpty() ? r.file_serving_dir : r.is_device_path ? QString() : QFileInfo(r.path).absolutePath();
+    p.run_to_main = r.run_to_main;
     p.options    = target_.load;
     p.options.cmdline             = r.cmdline;
     p.options.home_dir            = r.home_dir;
@@ -568,6 +578,7 @@ void debugger_window::start_load(const program_to_load& p) {
     }
     panel_->clear_symbols();   // those of the last program would name the wrong things
     if (!p.on_console) load_symbols_beside(p.path);
+    panel_->set_run_to_main(p.run_to_main);
     set_state(tr("loading %1...").arg(QFileInfo(p.path).fileName()));
     session_->load_executable(p.path, p.options);
 }
@@ -692,11 +703,14 @@ void debugger_window::wire_session() {
         asked_for_processes_ = false;
         pid_ = 0;
         pending_load_.reset();
+        panel_->set_run_to_main(false);
         refresh_buttons();
     });
     connect(s, &session_api::load_ext_reply, this, [this](std::uint32_t status) {
         append_log(tr("-- load: %1").arg(load_reply_text(status)));
-        if (status != 0) set_state(tr("could not load: %1").arg(load_reply_text(status)));
+        if (status == 0) return;
+        panel_->set_run_to_main(false);
+        set_state(tr("could not load: %1").arg(load_reply_text(status)));
     });
     connect(s, &session_api::connection_state_changed, this, [this](opentm::tm_core::tcp_connection::state st) {
         using state = opentm::tm_core::tcp_connection::state;
