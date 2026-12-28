@@ -1,0 +1,80 @@
+name: Retry
+# GitHub cancels a job that got no runner within 15 minutes, which happens to
+# the macOS ones. Runs such a job again, at most three attempts in all. A job that
+# failed, or that somebody or a newer push cancelled, stays as it is.
+#
+# GitHub only uses the copy of this file on main. It never runs anything from
+# the pull request.
+on:
+  workflow_run:
+    workflows: [Build, Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+    steps:
+      - name: Look for a job that got no runner
+        id: look
+        env:
+          CHECKS: repos/${{ github.repository }}/check-runs
+        run: |
+          jobs="$(gh api --paginate "$RUN/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and .runner_name == "") | .id')"
+          for job in $jobs; do
+            messages="$(gh api "$CHECKS/$job/annotations" --jq '.[].message')"
+            if [[ "$messages" == *"not acquired by Runner"* ]]; then
+              echo "job $job got no runner"
+              # One is enough: only one can be started again at a time.
+              echo "job=$job" >> "$GITHUB_OUTPUT"
+              exit
+            fi
+          done
+          echo "no such job"
+
+      - name: Wait for runners to become free
+        if: steps.look.outputs.job
+        run: sleep 120
+
+      - name: Run it again
+        if: steps.look.outputs.job
+        env:
+          JOB: repos/${{ github.repository }}/actions/jobs/${{ steps.look.outputs.job }}
+          RUNS: repos/${{ github.repository }}/actions/workflows/${{ github.event.workflow_run.workflow_id }}/runs
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.id }}
+          NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          now="$(gh api "$RUN" --jq '"\(.status) \(.run_attempt)"')"
+          if [[ "$now" != "completed $ATTEMPT" ]]; then
+            echo "somebody has started it again already"
+            exit
+          fi
+
+          # An old run would cancel a newer one of the same pull request or
+          # release. The builds of main do not cancel each other.
+          if [[ "$EVENT" == "pull_request" || "$WORKFLOW" == "Release" ]]; then
+            query=(-f branch="$BRANCH")
+            # A tag and a run by hand on that tag are the same release.
+            [[ "$WORKFLOW" == "Release" ]] || query+=(-f event="$EVENT")
+            newest="$(gh api -X GET "$RUNS" "${query[@]}" \
+              --jq "[.workflow_runs[] | select(.head_repository.id == $HEAD_REPO) | .run_number] | max")"
+            if [[ "$newest" != "$NUMBER" ]]; then
+              echo "there is a newer build"
+              exit
+            fi
+          fi
+
+          gh api -X POST "$JOB/rerun"
+          echo "attempt $((ATTEMPT + 1)) started"
