@@ -147,6 +147,7 @@ private:
     quint64 step_thread_ = 0;
     quint64 step_read_   = 0;
     bool    step_wants_registers_ = false;
+    int     step_runs_   = 0;
 
     quint64                              code_base_ = 0;
     QByteArray                           code_;

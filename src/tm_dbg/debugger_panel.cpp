@@ -406,7 +406,7 @@ void debugger_panel::refresh_actions() {
     const bool have_pc      = live && have_regs_ && !running_;
     const bool have_threads = live && !process_threads().isEmpty();
 
-    resume_btn_->setEnabled(have_threads);
+    resume_btn_->setEnabled(have_threads && !running_);
     halt_btn_->setEnabled(have_threads || (live && thread_id_ != 0));
     step_into_btn_->setEnabled(have_pc);
     step_over_btn_->setEnabled(have_pc);
@@ -895,6 +895,7 @@ void debugger_panel::do_step(const opentm::tm_core::line_stepper::action& next) 
     switch (next.what) {
     case kind::run: {
         step_wants_registers_ = false;
+        ++step_runs_;
         QList<quint64> stops;
         for (auto address : next.stops) stops.append(address);
         emit step_requested(step_thread_, stops, process_threads());
@@ -1034,10 +1035,8 @@ void debugger_panel::on_halt_finished(quint32 status) {
         emit log_message(tr("!! debugger: halt refused (status 0x%1)").arg(status, 8, 16, QChar('0')));
         return;
     }
-    if (stepper_) {
-        end_step();
-        on_running_changed(false);
-    }
+    end_step();
+    on_running_changed(false);
     end_run_to_main();
     emit log_message(tr("-- halted; re-reading thread states"));
     halt_settle_retries_ = 5;
@@ -1049,6 +1048,15 @@ void debugger_panel::on_running_changed(bool running) {
         // short stops in between are no news
         running_ = true;
         stopped_ = false;
+        if (!running) {
+            // unless no stop follows, as when the console refuses to continue
+            QTimer::singleShot(1000, this, [this, run = step_runs_] {
+                if (!stepper_ || run != step_runs_ || step_wants_registers_ || step_read_ != 0) return;
+                emit log_message(tr("!! step: the program did not go on"));
+                end_step();
+                on_running_changed(false);
+            });
+        }
         return;
     }
     running_ = running;
