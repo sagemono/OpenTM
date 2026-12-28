@@ -38,6 +38,10 @@ option(OPENTM_BUILD_TESTS "Build the unit tests" ON)
 # configure. Set OPENTM_FETCH_CATCH2=OFF to require the system package.
 option(OPENTM_FETCH_CATCH2 "Download Catch2 3 when the system has no compatible version" ON)
 
+# The debugger's disassembler. Distros package it, the prebuilt Qt preset on
+# Windows has no other source for it.
+option(OPENTM_FETCH_CAPSTONE "Download capstone when the system has none" ON)
+
 if(OPENTM_BUILD_TESTS)
     find_package(Catch2 3 CONFIG QUIET)
     if(NOT Catch2_FOUND)

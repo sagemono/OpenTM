@@ -53,7 +53,7 @@ jobs:
 
             cd /tmp && tar xzf /dist/*.tar.gz && cd opentm-*/
 
-            for b in opentm_app opentm_cli opentm_server opentm_tray; do
+            for b in opentm_app opentm_cli opentm_dbg opentm_server opentm_tray; do
               if ldd "bin/$b" | grep -q "not found"; then
                 echo "FAIL: bin/$b has unresolved libraries"; ldd "bin/$b" | grep "not found"; exit 1
               fi
@@ -132,7 +132,7 @@ jobs:
               Remove-Item -Force (Join-Path $stage $x) -ErrorAction SilentlyContinue
           }
 
-          foreach ($x in 'opentm_app.exe', 'opentm_cli.exe', 'opentm_server.exe', 'opentm_tray.exe') {
+          foreach ($x in 'opentm_app.exe', 'opentm_cli.exe', 'opentm_dbg.exe', 'opentm_server.exe', 'opentm_tray.exe') {
               if (-not (Test-Path (Join-Path $stage $x))) { throw "missing $x" }
           }
           if (-not (Test-Path (Join-Path $stage 'Qt6Core.dll'))) {

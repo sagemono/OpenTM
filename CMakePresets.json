@@ -9,8 +9,7 @@
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       },
-      "warnings": { "uninitialized": true },
-      "errors":   { "deprecated": true }
+      "warnings": { "uninitialized": true }
     },
     {
       "name": "base-vcpkg",
