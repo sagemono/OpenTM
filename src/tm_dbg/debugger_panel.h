@@ -35,6 +35,7 @@ class QTreeWidgetItem;
 namespace opentm::tm_ui {
 
 class source_panel;
+class tty_panel;
 
 class debugger_panel : public QWidget {
     Q_OBJECT
@@ -47,6 +48,7 @@ public:
         Qt::DockWidgetArea area = Qt::BottomDockWidgetArea;
     };
     const QList<pane_spec>& panes() const { return panes_; }
+    tty_panel* tty() const { return tty_; }
     QToolBar* run_toolbar() const { return toolbar_; }
     QWidget*  code_widget() const;
 
@@ -205,6 +207,7 @@ private:
     QToolButton*    bp_btn_        = nullptr;
     QPlainTextEdit* log_view_      = nullptr;
     QList<pane_spec> panes_;
+    tty_panel*       tty_ = nullptr;
     QToolBar*        toolbar_ = nullptr;
 };
 

@@ -1,5 +1,6 @@
 #include "debugger_panel.h"
 #include "run_icons.h"
+#include "tty_panel.h"
 #include "source_panel.h"
 
 #include <QAbstractItemView>
@@ -273,6 +274,9 @@ void debugger_panel::build_ui() {
     connect(bp_edit_, &QLineEdit::returnPressed, this, &debugger_panel::clear_typed_breakpoint);
     connect(bp_view_, &QTreeWidget::itemDoubleClicked, this,
             [this](QTreeWidgetItem*, int) { breakpoint_activated(); });
+
+    tty_ = new tty_panel(this);
+    add_pane(tr("TTY"), QStringLiteral("pane_tty"), tty_, Qt::BottomDockWidgetArea);
 
     log_view_ = new QPlainTextEdit(this);
     log_view_->setReadOnly(true);

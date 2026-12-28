@@ -1,6 +1,7 @@
 #include "debugger_window.h"
 
 #include "debugger_panel.h"
+#include "tty_panel.h"
 
 #include <tm_session/load_reply.h>
 #include <tm_session/symbol_files.h>
@@ -197,7 +198,7 @@ void debugger_window::build_panes() {
 
 QStringList debugger_window::pane_order() {
     return {QStringLiteral("pane_source"),    QStringLiteral("pane_registers"), QStringLiteral("pane_memory"),
-            QStringLiteral("pane_callstack"), QStringLiteral("pane_threads"),
+            QStringLiteral("pane_callstack"), QStringLiteral("pane_tty"), QStringLiteral("pane_threads"),
             QStringLiteral("pane_modules"),   QStringLiteral("pane_process"),
             QStringLiteral("pane_breakpoints"), QStringLiteral("pane_log")};
 }
@@ -213,7 +214,7 @@ void debugger_window::reset_layout() {
     for (const auto& id : {QStringLiteral("pane_registers"), QStringLiteral("pane_memory")}) {
         if (auto* d = at(id)) { d->setFloating(false); d->show(); addDockWidget(Qt::RightDockWidgetArea, d); }
     }
-    const QStringList bottom{QStringLiteral("pane_callstack"), QStringLiteral("pane_threads"), QStringLiteral("pane_modules"), QStringLiteral("pane_process"), QStringLiteral("pane_log")};
+    const QStringList bottom{QStringLiteral("pane_callstack"), QStringLiteral("pane_tty"), QStringLiteral("pane_threads"), QStringLiteral("pane_modules"), QStringLiteral("pane_process"), QStringLiteral("pane_log")};
     QDockWidget* previous = nullptr;
     for (const auto& id : bottom) {
         auto* d = at(id);
@@ -229,13 +230,22 @@ void debugger_window::reset_layout() {
 
 void debugger_window::save_layout() {
     QSettings s;
-    s.setValue(QStringLiteral("debugger/panes"), saveState(4));
+    s.setValue(QStringLiteral("debugger/panes"), saveState(5));
 }
 
 void debugger_window::restore_layout() {
     QSettings s;
     const auto state = s.value(QStringLiteral("debugger/panes")).toByteArray();
-    if (!state.isEmpty()) restoreState(state, 4);
+    if (state.isEmpty() || restoreState(state, 5)) return;
+    // from before the TTY pane: keep that layout and put the pane beside the call stack
+    if (!restoreState(state, 4)) return;
+    auto* tty   = docks_.value(QStringLiteral("pane_tty"));
+    auto* stack = docks_.value(QStringLiteral("pane_callstack"));
+    if (!tty || !stack) return;
+    tty->setFloating(false);
+    tabifyDockWidget(stack, tty);
+    tty->show();
+    stack->raise();
 }
 
 void debugger_window::append_log(const QString& line) {
@@ -359,6 +369,7 @@ void debugger_window::drop_session() {
     if (session_) {
         session_->disconnect(this);
         session_->disconnect(panel_);
+        session_->disconnect(panel_->tty());
         panel_->disconnect(session_);
         session_->deleteLater();
         session_ = nullptr;
@@ -637,6 +648,7 @@ void debugger_window::wire_session() {
     connect(d, &debugger_panel::halt_requested,             s, &session_api::debug_halt);
     connect(d, &debugger_panel::step_requested,             s, &session_api::debug_step_to);
     connect(d, &debugger_panel::threads_requested,          s, &session_api::refresh_threads);
+    connect(s, &session_api::tty_stream_text,          d->tty(), &tty_panel::append);
     connect(d, &debugger_panel::modules_requested,          s, &session_api::refresh_modules);
     connect(s, &session_api::modules_ready,                 d, &debugger_panel::on_modules_ready);
 

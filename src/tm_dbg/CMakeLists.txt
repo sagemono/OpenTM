@@ -6,6 +6,8 @@ qt_add_executable(opentm_dbg
     debugger_panel.h
     run_icons.cpp
     run_icons.h
+    tty_panel.cpp
+    tty_panel.h
     source_panel.cpp
     source_panel.h
     ../tm_ui/load_executable_dialog.cpp
