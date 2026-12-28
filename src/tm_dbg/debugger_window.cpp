@@ -98,10 +98,8 @@ void debugger_window::build_ui() {
     connect(detach_btn_, &QToolButton::clicked, this, &debugger_window::detach);
     connect(load_btn_, &QToolButton::clicked, this, &debugger_window::load_program);
 
-    auto* symbols_btn = new QPushButton(tr("Symbols..."), this);
-    symbols_btn->setToolTip(tr("Load function names from the .elf or the .self it was built into"));
-    bar->addWidget(symbols_btn);
-    connect(symbols_btn, &QPushButton::clicked, this, [this] {
+    auto* symbols_btn = button(run_icon::symbols, tr("Symbols..."), tr("Load function names from the .elf or the .self it was built into"));
+    connect(symbols_btn, &QToolButton::clicked, this, [this] {
         const auto path = QFileDialog::getOpenFileName(
             this, tr("Load symbols"), target_.file_server_dir,
             tr("Executables (*.elf *.self *.prx *.sprx);;All files (*)"));

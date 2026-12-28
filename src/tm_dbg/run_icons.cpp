@@ -5,6 +5,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPolygonF>
+#include <QTransform>
 
 namespace opentm::tm_ui {
 
@@ -92,6 +93,17 @@ void draw(QPainter& p, run_icon what) {
         start.addPolygon(QPolygonF{{9, 8.8}, {16.5, 13.2}, {9, 17.6}});
         start.closeSubpath();
         p.drawPath(folder.subtracted(start));
+        break;
+    }
+    case run_icon::symbols: {   // { }
+        p.setPen(QPen(blue, 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(Qt::NoBrush);
+        QPainterPath brace;
+        brace.moveTo(9.5, 4);
+        brace.cubicTo(4.5, 4, 8, 11, 3.5, 12);
+        brace.cubicTo(8, 13, 4.5, 20, 9.5, 20);
+        p.drawPath(brace);
+        p.drawPath(QTransform(-1, 0, 0, 1, 24, 0).map(brace));
         break;
     }
     }
