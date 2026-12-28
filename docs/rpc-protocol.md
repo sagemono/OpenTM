@@ -110,6 +110,16 @@ The consequence for a client: after one of these the target is **not** connected
 | `clear_console` | a load asked for the console to be cleared |
 | `load_reply` / `install_reply` | LV2 status of a load or install |
 | `install_progress` / `install_finished` | percent, then the install path |
+| `debug_process` | the debugger looks at another process - `pid` |
+| `debug_memory` / `debug_memory_failed` | reply to `debug.read_memory` - `address`, `data` as hex, shorter if the end cannot be read / `status` |
+| `debug_memory_written` | reply to `debug.write_memory` - `address`, `status` |
+| `debug_registers` | reply to `debug.read_registers` - `thread`, `pc`, `lr`, `ctr`, `cr`, `xer`, `fpscr`, `gpr[]`; `gpr_mask` and `spr_mask` say which of them the console delivered |
+| `debug_registers_written` | reply to `debug.write_gpr` - `thread`, `status` |
+| `debug_breakpoint_added` / `debug_breakpoint_removed` | `address`, `status` |
+| `debug_watchpoint` | `address`, `mode` (0 = removed, 5 = read, 6 = write, 7 = access), `status` |
+| `debug_stopped` | a thread stopped - `thread`, `address`, `reason`, `reason_name` |
+| `debug_running` | the process runs or stands - `running` |
+| `debug_halted` | reply to `debug.halt` - `status` |
 | `log` / `wire` | human-readable session log / frame log line |
 | `status` | short status text, as the GUI status bar shows |
 | `error` | something failed outside a request |
@@ -146,15 +156,34 @@ Call `server.methods` for the live list - each entry reports whether it mutates,
 
 **Need a session** (open *and* handshaked)
 
-`fs.list`, `process.list`, `process.threads`, `process.modules`, `process.mutexes`, `process.lwmutexes`, `process.conds`, `process.event_queues`, `process.containers`.
+`fs.list`, `process.list`, `process.threads`, `process.modules`, `process.mutexes`, `process.lwmutexes`, `process.conds`, `process.event_queues`, `process.containers`, `debug.read_memory`, `debug.read_registers`.
 
 The per-process calls take `pid`, accepted either as a number or as a `"0x01010400"` string.
 
 **Mutating** - refused unless the server was started with `--allow-mutating`
 
-`process.load`, `package.install`, `process.pause`, `process.resume`, `process.terminate`, `process.core_dump`, `target.reset`, `target.power_on`, `target.power_off`, `target.power_kill`, `target.wake_on_lan`, `settings.refresh`, `settings.apply`, `settings.commit`.
+`process.load`, `package.install`, `process.pause`, `process.resume`, `process.terminate`, `process.core_dump`, `target.reset`, `target.power_on`, `target.power_off`, `target.power_kill`, `target.wake_on_lan`, `settings.refresh`, `settings.apply`, `settings.commit`, and every other `debug.*` method.
 
 `target.reset` uses the target's configured `reset_mode` and `reset_kind` unless the call has its own `mode` (0 debug, 1 system software, 2 release, 3 the target's boot parameters, or `current`) or `kind` (0 full soft, 1 full hard, 2 quick soft, 3 quick hard). The `options` of `process.load` take `reset_kind` and `reset_mode` as well, for `reset_target`.
+
+**Debugging** - one process per target, shared by all clients
+
+`debug.attach` comes first. Addresses, thread ids and values are hex strings; a `status` in the events is the result of the console, 0 = it worked.
+
+| method | parameters |
+|---|---|
+| `debug.attach` | `pid` |
+| `debug.read_memory` | `address`, `[length]`: 1 to 1048576 bytes, 256 if not given |
+| `debug.write_memory` | `address`, `data`: two hex digits per byte |
+| `debug.read_registers` | `thread` |
+| `debug.write_gpr` | `thread`, `index` 0 to 31, `value` |
+| `debug.set_breakpoint`, `debug.clear_breakpoint` | `address` |
+| `debug.set_watchpoint` | `address`, `[access]`: `write` (default), `read` or `access`. There is only one and it covers 8 aligned bytes |
+| `debug.clear_watchpoint` | |
+| `debug.resume`, `debug.halt` | `threads[]` |
+| `debug.step` | `thread`, `addresses[]`: every place it can come to, `[others[]]`: threads that go on as well |
+
+After a lost connection the breakpoints and the attached process are forgotten: call `debug.attach` again, also for the same `pid`. That also removes the breakpoints that are still in the program from before.
 
 ## Safety
 
