@@ -13,6 +13,9 @@ public:
     explicit remote_session(QObject* parent = nullptr);
     ~remote_session() override;
 
+    // for a program without settings of its own: what the server has for the console stays as it is
+    void keep_server_settings(bool on) { keep_server_settings_ = on; }
+
     bool attach_tcp(const QString& host, quint16 port);
     bool attach_local(const QString& name);
     bool is_attached() const { return rpc_.is_connected(); }
@@ -37,6 +40,7 @@ public:
     void power_off() override;
     void power_off_force() override;
     void reset_current() override;
+    void reset_into(int kind, int mode) override;
     void wake_on_lan() override;
 
     void load_executable(const QString& path, const load_options& o) override;
@@ -70,6 +74,20 @@ public:
     void terminate_process(std::uint32_t pid) override;
     void trigger_core_dump(std::uint32_t pid) override;
 
+    bool supports_debugger() const override { return true; }
+    void debug_read_memory(quint64 address, quint32 length) override;
+    void debug_write_memory(quint64 address, QByteArray data) override;
+    void debug_read_registers(quint64 thread_id) override;
+    void debug_write_gpr(quint64 thread_id, unsigned index, quint64 value) override;
+    void debug_set_breakpoint(quint64 address) override;
+    void debug_clear_breakpoint(quint64 address) override;
+    void debug_set_watchpoint(quint64 address, quint32 mode) override;
+    void debug_clear_watchpoint() override;
+    void debug_resume(QList<quint64> thread_ids) override;
+    void debug_halt(QList<quint64> thread_ids) override;
+    void debug_step_to(quint64 thread_id, QList<quint64> addresses, QList<quint64> others) override;
+    void debug_set_process(std::uint32_t pid) override;
+
 signals:
     void server_lost(QString reason);
 
@@ -77,6 +95,7 @@ private:
     void wire_events();
     void send_connect();
     void refresh_status();
+    void check_server_build();
     void adopt_state(const QJsonObject& r);
     void send(const QString& method, QJsonObject params = {});
     void on_event(const QString& target, const QString& name, const QJsonObject& params);
@@ -84,9 +103,12 @@ private:
     rpc_client    rpc_;
     target_record record_;
     QString       handle_;   // server-side session key, stable across renames
+    bool          server_checked_ = false;
+    bool keep_server_settings_ = false;
 
     enum class open_state { none, pending, ok, failed };
     open_state    open_state_ = open_state::none;
+    quint64       open_id_ = 0;              // tells the answer to the last target.open from older ones
     bool          connect_when_open_ = false;
     QString       open_error_;
     bool          connected_     = false;

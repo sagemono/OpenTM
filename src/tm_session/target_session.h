@@ -4,6 +4,7 @@
 #include "frame_dispatcher.h"
 #include "host_file_server.h"
 #include "kernel_explorer_controller.h"
+#include "debug_controller.h"
 #include "session_api.h"
 #include "session_controller.h"
 #include "target_actions.h"
@@ -39,6 +40,7 @@ public:
     void power_off() override       { when_ready([this] { user_disconnected_ = true; actions_.power_off(); }); }
     void power_off_force() override { when_ready([this] { user_disconnected_ = true; actions_.power_off_force(); }); }
     void reset_current() override   { when_ready([this] { actions_.reset_current(); }); }
+    void reset_into(int kind, int mode) override { when_ready([this, kind, mode] { actions_.reset_into(kind, mode); }); }
     void wake_on_lan() override     { actions_.wake_on_lan(); }
 
     void load_executable(const QString& path, const load_options& o) override {
@@ -97,11 +99,26 @@ public:
     void terminate_process(std::uint32_t pid) override { kernel_.terminate_process(pid); }
     void trigger_core_dump(std::uint32_t pid) override { kernel_.trigger_core_dump(pid); }
 
+    bool supports_debugger() const override { return true; }
+    void debug_read_memory(quint64 a, quint32 n) override        { debug_.read_memory(a, n); }
+    void debug_write_memory(quint64 a, QByteArray d) override    { debug_.write_memory(a, std::move(d)); }
+    void debug_read_registers(quint64 tid) override              { debug_.read_registers(tid); }
+    void debug_write_gpr(quint64 tid, unsigned i, quint64 v) override { debug_.write_gpr(tid, i, v); }
+    void debug_set_breakpoint(quint64 a) override                { debug_.set_breakpoint(a); }
+    void debug_clear_breakpoint(quint64 a) override              { debug_.clear_breakpoint(a); }
+    void debug_set_watchpoint(quint64 a, quint32 mode) override  { debug_.set_watchpoint(a, mode); }
+    void debug_clear_watchpoint() override                       { debug_.clear_watchpoint(); }
+    void debug_resume(QList<quint64> ids) override               { debug_.resume(std::move(ids)); }
+    void debug_halt(QList<quint64> ids) override                 { debug_.halt(std::move(ids)); }
+    void debug_step_to(quint64 tid, QList<quint64> a, QList<quint64> others) override { debug_.step_to_any(tid, std::move(a), std::move(others)); }
+    void debug_set_process(std::uint32_t pid) override           { debug_.set_process(pid); }
+
     opentm::tm_core::tcp_connection* connection() { return &conn_; }
     session_controller*              session()    { return &session_; }
     target_actions*                  actions()    { return &actions_; }
     file_explorer_controller*        explorer()   { return &explorer_; }
     kernel_explorer_controller*      kernel()     { return &kernel_; }
+    debug_controller*                debugger()   { return &debug_; }
     host_file_server*                files()      { return &files_; }
     frame_dispatcher*                dispatcher() { return &disp_; }
 
@@ -120,11 +137,17 @@ private:
     void cancel_reconnect();
 
     QTimer reconnect_timer_;
+    QTimer attempt_timer_;           // ends a reconnect attempt that gets no answer
+    QTimer restart_timer_;           // runs while a restart we asked for is under way
+    QTimer process_list_timer_;
     int    reconnect_attempts_ = 0;
     bool   auto_reconnect_     = true;
     bool   user_disconnected_  = false;
     bool   was_established_    = false;
     static constexpr int kMaxReconnectAttempts = 30;
+    static constexpr int kAttemptMs = 5000;
+    static constexpr int kRestartMs = 120000;
+    static constexpr int kRestartRetryMs = 2000;
 
     opentm::tm_core::tcp_connection conn_;
     frame_dispatcher                disp_;
@@ -132,6 +155,7 @@ private:
     host_file_server                files_{&conn_};
     file_explorer_controller        explorer_{&conn_, &session_};
     kernel_explorer_controller      kernel_{&conn_, &session_};
+    debug_controller                debug_{&conn_, &session_};
     target_actions                  actions_{&conn_, &session_};
     target_record                   record_;
 };

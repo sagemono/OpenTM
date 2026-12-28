@@ -27,7 +27,20 @@ target_session::target_session(QObject* parent) : session_api(parent) {
         emit log_message(QStringLiteral("    -- reconnect attempt %1/%2 to %3:%4").arg(reconnect_attempts_).arg(kMaxReconnectAttempts).arg(record_.host).arg(record_.port));
         emit status_message(tr("Reconnecting (%1/%2)...").arg(reconnect_attempts_).arg(kMaxReconnectAttempts));
         connect_to_target();
+        attempt_timer_.start();
     });
+    // A console that is starting drops connection requests, and the system repeats them ever more slowly.
+    attempt_timer_.setSingleShot(true);
+    attempt_timer_.setInterval(kAttemptMs);
+    connect(&attempt_timer_, &QTimer::timeout, this, [this] {
+        using state = opentm::tm_core::tcp_connection::state;
+        const auto s = conn_.current_state();
+        if (s != state::tcp_connecting && s != state::awaiting_greeting) return;
+        emit log_message(QStringLiteral("    -- no answer from %1:%2").arg(record_.host).arg(record_.port));
+        conn_.disconnect_and_wait(200);
+    });
+    restart_timer_.setSingleShot(true);
+    restart_timer_.setInterval(kRestartMs);
     wire();
 }
 
@@ -51,6 +64,7 @@ void target_session::wire() {
     connect(&disp_, &frame_dispatcher::tty_text,                  &session_, &session_controller::on_tty_text);
     connect(&disp_, &frame_dispatcher::raw_frame,                 &files_,    &host_file_server::on_frame_received);
     connect(&disp_, &frame_dispatcher::raw_frame,                 &kernel_,   &kernel_explorer_controller::on_frame_received);
+    connect(&disp_, &frame_dispatcher::raw_frame,                 &debug_,    &debug_controller::on_frame_received);
     connect(&disp_, &frame_dispatcher::dfmp_get_entries_reply,    &explorer_, &file_explorer_controller::on_dfmp_get_entries_reply);
     connect(&disp_, &frame_dispatcher::dfmp_op_reply,             &explorer_, &file_explorer_controller::on_dfmp_op_reply);
     connect(&disp_, &frame_dispatcher::netmp_register_nack, this, [this](std::uint8_t status, std::uint32_t proto) {
@@ -79,6 +93,26 @@ void target_session::wire() {
     connect(&files_,    &host_file_server::log_message,           this, &session_api::log_message);
     connect(&explorer_, &file_explorer_controller::log_message,   this, &session_api::log_message);
     connect(&kernel_,   &kernel_explorer_controller::log_message, this, &session_api::log_message);
+    connect(&debug_,    &debug_controller::log_message,           this, &session_api::log_message);
+    connect(&debug_, &debug_controller::memory_ready,        this, &session_api::debug_memory_ready);
+    connect(&debug_, &debug_controller::memory_read_failed,  this, &session_api::debug_memory_read_failed);
+    connect(&debug_, &debug_controller::memory_written,      this, &session_api::debug_memory_written);
+    connect(&debug_, &debug_controller::registers_ready,     this, &session_api::debug_registers_ready);
+    connect(&debug_, &debug_controller::registers_written,   this, &session_api::debug_registers_written);
+    connect(&debug_, &debug_controller::breakpoint_added,    this, &session_api::debug_breakpoint_added);
+    connect(&debug_, &debug_controller::breakpoint_removed,  this, &session_api::debug_breakpoint_removed);
+    connect(&debug_, &debug_controller::watchpoint_changed,  this, &session_api::debug_watchpoint_changed);
+    connect(&debug_, &debug_controller::thread_stopped,      this, &session_api::debug_thread_stopped);
+    connect(&debug_, &debug_controller::running_changed,     this, &session_api::debug_running_changed);
+    connect(&debug_, &debug_controller::halt_finished,       this, &session_api::debug_halt_finished);
+    connect(&debug_, &debug_controller::process_changed,     this, &session_api::debug_process_changed);
+    // a moment later: a new process does not have its details yet, and events can come in bursts
+    process_list_timer_.setSingleShot(true);
+    process_list_timer_.setInterval(300);
+    connect(&debug_, &debug_controller::process_list_stale, &process_list_timer_, qOverload<>(&QTimer::start));
+    connect(&process_list_timer_, &QTimer::timeout, this, [this] {
+        if (is_session_ready()) refresh_process_list();
+    });
     connect(&actions_,  &target_actions::log_message,             this, &session_api::log_message);
     connect(&conn_,     &tc::log_message,                         this, &session_api::log_message);
     connect(&conn_,     &tc::error_occurred,                      this, &session_api::error);
@@ -97,12 +131,14 @@ void target_session::wire() {
         QTimer::singleShot(0, this, &target_session::end_control_only_session);
     });
     connect(&session_, &session_controller::session_invalidated, this, &session_api::session_invalidated);
+    connect(&session_, &session_controller::session_invalidated, &debug_, &debug_controller::connection_lost);
     connect(&session_, &session_controller::debug_agent_ready,   this, &session_api::debug_agent_ready);
     connect(&session_, &session_controller::sdk_version_received, this, &session_api::sdk_version_received);
     connect(&session_, &session_controller::status_message,      this, &session_api::status_message);
     connect(&conn_,    &tc::state_changed,                       this, &session_api::connection_state_changed);
     connect(&conn_,    &tc::state_changed,                       this, &target_session::on_link_state);
     connect(&actions_,  &target_actions::status_message,  this, &session_api::status_message);
+    connect(&actions_,  &target_actions::restart_requested, &restart_timer_, qOverload<>(&QTimer::start));
     connect(&actions_,  &target_actions::clear_console,   this, &session_api::clear_console);
     connect(&explorer_, &file_explorer_controller::status_message, this, &session_api::status_message);
     connect(&files_,    &host_file_server::status_message, this, &session_api::status_message);
@@ -113,8 +149,10 @@ void target_session::wire() {
         emit log_message(QStringLiteral("    >> DCMP STATUS/%1").arg(QString::fromLatin1(dcmp::status_name(code))));
 
         if (dcmp::status_means_going_down(code)) {
-            user_disconnected_ = true;
-            cancel_reconnect();
+            if (!restart_timer_.isActive()) {   // it comes back from a restart
+                user_disconnected_ = true;
+                cancel_reconnect();
+            }
             emit status_message(tr("Target reported %1").arg(QString::fromLatin1(dcmp::status_name(code))));
             emit target_went_down(QString::fromLatin1(dcmp::status_name(code)));
         } else if (dcmp::status_means_coming_up(code)) {
@@ -206,6 +244,8 @@ void target_session::on_link_state(opentm::tm_core::tcp_connection::state s) {
     using state = opentm::tm_core::tcp_connection::state;
     if (s == state::ready) {
         was_established_ = true;
+        attempt_timer_.stop();
+        restart_timer_.stop();
         if (reconnect_attempts_ > 0) {
             emit log_message(QStringLiteral("    -- reconnected to %1:%2 after %3 attempt(s)").arg(record_.host).arg(record_.port).arg(reconnect_attempts_));
             emit status_message(tr("Reconnected"));
@@ -214,8 +254,10 @@ void target_session::on_link_state(opentm::tm_core::tcp_connection::state s) {
         return;
     }
     if (s == state::disconnected || s == state::error_state) {
-        // only chase links that were up and went away on their own
-        if (was_established_ && !user_disconnected_) schedule_reconnect();
+        attempt_timer_.stop();
+        debug_.connection_lost();   // the next connection has to attach again, also to the same process id
+        // only chase links that were up and went away on their own, until they are back
+        if ((was_established_ || reconnect_attempts_ > 0) && !user_disconnected_) schedule_reconnect();
         was_established_ = false;
     }
 }
@@ -252,13 +294,14 @@ void target_session::schedule_reconnect() {
     }
     const int base = record_.timeouts.reconnect_ms > 0 ? record_.timeouts.reconnect_ms : 2000;
     // back off so a kit that stays down doesn't get hammered for 30 tries
-    const int delay = qMin(base * qMin(reconnect_attempts_, 8), 30000);
+    const int delay = restart_timer_.isActive() ? qMin(base, kRestartRetryMs) : qMin(base * qMin(reconnect_attempts_, 8), 30000);
     emit log_message(QStringLiteral("    -- link to %1:%2 lost; retrying in %3 ms").arg(record_.host).arg(record_.port).arg(delay));
     reconnect_timer_.start(delay);
 }
 
 void target_session::cancel_reconnect() {
     reconnect_timer_.stop();
+    attempt_timer_.stop();
     reconnect_attempts_ = 0;
 }
 

@@ -13,6 +13,7 @@ namespace opentm::tm_ui {
 class load_executable_dialog : public QDialog {
     Q_OBJECT
 public:
+    void describe_reset(const QString& what);   // what "Reset target" does
     struct result {
         QString path;
 
@@ -27,9 +28,13 @@ public:
         bool enable_debug_module = false;
         bool disable_ppu_debug   = false;
         bool disable_spu_debug   = false;
+        bool run_to_main         = false;   // only offered with force_debugging()
     };
 
     explicit load_executable_dialog(const QString& default_app_home = {}, const QString& default_home = {}, QWidget* parent = nullptr);
+
+    // for the debugger: debugging is always on and cannot be switched off
+    void force_debugging();
 
     result selection() const;
 
@@ -73,6 +78,7 @@ private:
     QCheckBox*    enable_debug_check_  = nullptr;
     QCheckBox*    disable_ppu_check_   = nullptr;
     QCheckBox*    disable_spu_check_   = nullptr;
+    QCheckBox*    run_to_main_check_   = nullptr;
 };
 
 } // namespace opentm::tm_ui

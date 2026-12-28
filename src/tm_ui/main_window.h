@@ -153,6 +153,7 @@ private:
     QAction*            edit_action_             = nullptr;
     QAction*            properties_action_       = nullptr;
     QActionGroup*       reset_mode_group_        = nullptr;
+    QActionGroup*       reset_kind_group_        = nullptr;
     QAction*            connect_action_          = nullptr;
     QAction*            disconnect_action_       = nullptr;
     QAction*            reset_action_            = nullptr;

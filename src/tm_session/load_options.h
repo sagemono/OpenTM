@@ -11,6 +11,8 @@ struct load_options {
     QString cmdline;
     QString home_dir;
     bool reset_target        = false;
+    int  reset_kind          = -1;      // target_record::reset_kind_t and reset_mode_t, -1 = as set for the target
+    int  reset_mode          = -1;
     bool clear_streams       = true;
     bool enable_debug_module = false;
     bool disable_ppu_debug   = false;

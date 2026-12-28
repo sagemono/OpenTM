@@ -371,4 +371,211 @@ std::optional<std::vector<container_info>> parse_container_info(const response& 
     return out;
 }
 
+// debugger primitives
+
+std::vector<std::byte> build_read_memory_request_body(std::uint64_t address, std::uint64_t length) {
+    std::vector<std::byte> body;
+    body.reserve(16);
+    append_be_u64(body, address);
+    append_be_u64(body, length);
+    return body;
+}
+
+std::optional<memory_block> parse_read_memory(const response& r) {
+    const auto p = payload_view(r);
+    if (p.size() < 8) return std::nullopt;
+    memory_block out;
+    out.address = read_be_u64(p, 0);
+    out.data.assign(p.begin() + 8, p.end());
+    return out;
+}
+
+std::vector<std::byte> build_read_ppu_registers_request_body(
+    std::uint64_t thread_id, const ppu_register_select& select)
+{
+    std::vector<std::byte> body;
+    body.reserve(22);
+    append_be_u64(body, thread_id);
+    append_be_u32(body, select.gpr);
+    append_be_u32(body, select.fpr);
+    body.push_back(std::byte{static_cast<std::uint8_t>((select.spr >> 8) & 0xff)});
+    body.push_back(std::byte{static_cast<std::uint8_t>(select.spr & 0xff)});
+    append_be_u32(body, select.vmx);
+    return body;
+}
+
+std::optional<ppu_registers> parse_ppu_registers(const response& r) {
+    const auto p = payload_view(r);
+    const auto ack = parse_ppu_register_ack(r);
+    if (!ack) return std::nullopt;
+
+    ppu_registers out;
+    out.thread_id = read_be_u64(p, 0);
+
+    // registers that were not delivered take no space, so each value starts
+    // where the previous one ended
+    std::size_t at = ppu_registers_prologue;
+    const auto next = [&](std::size_t width, std::uint64_t& value) {
+        if (at + width > p.size()) return false;
+        value = width == 8 ? read_be_u64(p, at) : read_be_u32(p, at);
+        at += width;
+        return true;
+    };
+
+    for (std::size_t i = 0; i < ppu_gpr_count; ++i) {
+        if (((ack->gpr_accepted >> i) & 1u) == 0) continue;
+        if (!next(8, out.gpr[i])) return out;
+        out.gpr_mask |= 1u << i;
+    }
+    for (std::size_t i = 0; i < ppu_fpr_count; ++i) {
+        if (((ack->fpr_accepted >> i) & 1u) == 0) continue;
+        if (!next(8, out.fpr[i])) return out;
+        out.fpr_mask |= 1u << i;
+    }
+
+    std::uint64_t cr = 0, fpscr = 0;
+    const struct { std::uint16_t bit; std::size_t width; std::uint64_t* value; } specials[] = {
+        {spr_pc, 8, &out.pc}, {spr_cr, 4, &cr},       {spr_lr, 8, &out.lr},
+        {spr_ctr, 8, &out.ctr}, {spr_xer, 8, &out.xer}, {spr_fpscr, 4, &fpscr},
+    };
+    for (const auto& s : specials) {
+        if ((ack->spr_accepted & s.bit) == 0) continue;
+        if (!next(s.width, *s.value)) break;
+        out.spr_mask |= s.bit;
+    }
+    out.cr    = static_cast<std::uint32_t>(cr);
+    out.fpscr = static_cast<std::uint32_t>(fpscr);
+    return out;
+}
+
+std::vector<std::byte> build_thread_id_list_body(std::span<const std::uint64_t> thread_ids) {
+    std::vector<std::byte> body;
+    body.reserve(thread_ids.size() * 8);
+    for (auto id : thread_ids) append_be_u64(body, id);
+    return body;
+}
+
+std::vector<std::byte> build_spu_group_body(std::uint32_t group_id) {
+    std::vector<std::byte> body;
+    body.reserve(4);
+    append_be_u32(body, group_id);
+    return body;
+}
+
+std::vector<std::byte> build_breakpoint_body(std::uint64_t address) {
+    std::vector<std::byte> body;
+    body.reserve(8);
+    append_be_u64(body, address);
+    return body;
+}
+
+std::optional<std::uint64_t> parse_breakpoint_reply(const response& r) {
+    const auto p = payload_view(r);
+    if (p.size() < 8) return std::nullopt;
+    return read_be_u64(p, 0);
+}
+
+std::vector<std::byte> build_step_body(std::uint64_t address, std::uint64_t thread_id) {
+    std::vector<std::byte> body;
+    body.reserve(16);
+    append_be_u64(body, address);
+    append_be_u64(body, thread_id);
+    return body;
+}
+
+std::optional<ppu_register_ack> parse_ppu_register_ack(const response& r) {
+    const auto p = payload_view(r);
+    if (p.size() < ppu_registers_prologue) return std::nullopt;
+    ppu_register_ack out;
+    out.gpr_requested = read_be_u32(p, 8);
+    out.gpr_accepted  = read_be_u32(p, 12);
+    out.fpr_requested = read_be_u32(p, 16);
+    out.fpr_accepted  = read_be_u32(p, 20);
+    const auto spr    = read_be_u32(p, 24);
+    out.spr_requested = static_cast<std::uint16_t>(spr >> 16);
+    out.spr_accepted  = static_cast<std::uint16_t>(spr & 0xffffu);
+    out.vmx_requested = read_be_u32(p, 28);
+    out.vmx_accepted  = read_be_u32(p, 32);
+    return out;
+}
+
+std::vector<std::byte> build_write_memory_body(std::uint64_t address, std::span<const std::byte> data)
+{
+    std::vector<std::byte> body;
+    body.reserve(8 + data.size());
+    append_be_u64(body, address);
+    body.insert(body.end(), data.begin(), data.end());
+    return body;
+}
+
+std::vector<std::byte> build_write_ppu_registers_body(
+    std::uint64_t thread_id, const ppu_register_select& select,
+    std::span<const std::uint64_t> values)
+{
+    std::vector<std::byte> body;
+    body.reserve(22 + values.size() * 8);
+    append_be_u64(body, thread_id);
+    append_be_u32(body, select.gpr);
+    append_be_u32(body, select.fpr);
+    body.push_back(std::byte{static_cast<std::uint8_t>((select.spr >> 8) & 0xff)});
+    body.push_back(std::byte{static_cast<std::uint8_t>(select.spr & 0xff)});
+    append_be_u32(body, select.vmx);
+    for (auto v : values) append_be_u64(body, v);
+    return body;
+}
+
+std::vector<std::byte> build_write_ppu_gpr_body(
+    std::uint64_t thread_id, unsigned index, std::uint64_t value)
+{
+    auto select = ppu_register_select::none();
+    select.gpr = 1u << index;
+    const std::uint64_t one[] = {value};
+    return build_write_ppu_registers_body(thread_id, select, one);
+}
+
+std::vector<std::byte> build_watchpoint_body(std::uint64_t address, std::uint32_t mode) {
+    std::vector<std::byte> body;
+    body.reserve(8);
+    append_be_u64(body, watch_base(address) | (mode & 7u));
+    return body;
+}
+
+const char* stop_reason_name(std::uint32_t reason) noexcept {
+    switch (reason) {
+    case stop_reason_breakpoint: return "breakpoint";
+    case stop_reason_alignment:  return "alignment error";
+    case stop_reason_bad_access: return "invalid memory access";
+    case stop_reason_watchpoint: return "watchpoint";
+    case stop_reason_halted:     return "halted";
+    case stop_reason_start:      return "program start";
+    default:                     return "unknown";
+    }
+}
+
+std::optional<stop_event> parse_stop_event(const response& r) {
+    const auto p = payload_view(r);
+    if (p.size() < 4) return std::nullopt;
+    stop_event out;
+    out.reason = read_be_u32(p, 0);
+
+    if (is_spu_event(out.reason)) {
+        if (p.size() >= 8)  out.spu_group  = read_be_u32(p, 4);
+        if (p.size() >= 12) out.spu_thread = read_be_u32(p, 8);
+        return out;
+    }
+    if (!is_ppu_thread_stop(out.reason) || p.size() < 32) return out;
+    if (out.reason == stop_reason_alignment) {
+        // a status word and the accessed address come before the usual pair
+        out.thread_id     = read_be_u64(p, 4);
+        out.fault_address = read_be_u64(p, 24);
+        out.address       = read_be_u64(p, 32);
+        out.stack_pointer = read_be_u64(p, 40);
+        return out;
+    }
+    out.thread_id     = read_be_u64(p, 4);
+    out.address       = read_be_u64(p, 16);
+    out.stack_pointer = read_be_u64(p, 24);
+    return out;
+}
+
 } // namespace opentm::tm_core::dbgp

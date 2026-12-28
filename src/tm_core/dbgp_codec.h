@@ -236,4 +236,151 @@ struct container_info {
 };
 std::optional<std::vector<container_info>> parse_container_info(const response& r);
 
+// debugger primitives
+
+// read_memory (0x300): address then length, both u64. The reply echoes the
+// address before the bytes, so payload = 8 + length.
+std::vector<std::byte> build_read_memory_request_body(std::uint64_t address, std::uint64_t length);
+
+struct memory_block {
+    std::uint64_t          address = 0;
+    std::vector<std::byte> data;
+};
+std::optional<memory_block> parse_read_memory(const response& r);
+
+// read_ppu_registers (0x400): thread id then four per-class selectors, whose
+// widths say what each covers - 32 GPRs, 32 FPRs, the special registers, 32
+// vector registers. Note the u16 in the middle; the body is 22 bytes, not 24.
+struct ppu_register_select {
+    std::uint32_t gpr = 0xffffffffu;
+    std::uint32_t fpr = 0xffffffffu;
+    std::uint16_t spr = 0x00ffu;
+    std::uint32_t vmx = 0xffffffffu;
+
+    // writes name one register at a time, so they start from nothing selected
+    static constexpr ppu_register_select none() noexcept { return {0, 0, 0, 0}; }
+};
+
+std::vector<std::byte> build_read_ppu_registers_request_body(
+    std::uint64_t thread_id, const ppu_register_select& select = {});
+
+inline constexpr std::size_t ppu_gpr_count = 32;
+inline constexpr std::size_t ppu_fpr_count = 32;
+// the reply repeats the selectors before the register file
+inline constexpr std::size_t ppu_registers_prologue = 8 + 28;
+// the special registers sit between the FPRs and the vector file, not at the end
+inline constexpr std::size_t ppu_special_offset =
+    ppu_registers_prologue + (ppu_gpr_count + ppu_fpr_count) * 8;
+
+// bits of the special register mask, in the order the values are sent
+inline constexpr std::uint16_t spr_pc    = 0x01u;
+inline constexpr std::uint16_t spr_cr    = 0x02u;
+inline constexpr std::uint16_t spr_lr    = 0x04u;
+inline constexpr std::uint16_t spr_ctr   = 0x08u;
+inline constexpr std::uint16_t spr_xer   = 0x10u;
+inline constexpr std::uint16_t spr_fpscr = 0x20u;
+
+// The console only sends the registers it can deliver. A thread that waits in a
+// system call comes without r0, lr, ctr and xer, and with result 0xffffffff
+// although the rest is valid - so go by the masks, not by the result.
+struct ppu_registers {
+    std::uint64_t thread_id = 0;
+    std::uint32_t gpr_mask = 0;
+    std::uint32_t fpr_mask = 0;
+    std::uint16_t spr_mask = 0;
+    std::array<std::uint64_t, ppu_gpr_count> gpr{};
+    std::array<std::uint64_t, ppu_fpr_count> fpr{};
+    std::uint64_t pc  = 0;
+    std::uint32_t cr  = 0;
+    std::uint64_t lr  = 0;
+    std::uint64_t ctr = 0;
+    std::uint64_t xer = 0;
+    std::uint32_t fpscr = 0;
+
+    constexpr bool has_gpr(std::size_t i) const noexcept { return i < ppu_gpr_count && ((gpr_mask >> i) & 1u) != 0; }
+    constexpr bool has_spr(std::uint16_t bit) const noexcept { return (spr_mask & bit) != 0; }
+};
+std::optional<ppu_registers> parse_ppu_registers(const response& r);
+
+// stop_ppu_thread (0x204) and continue_ppu_thread (0x200): the process id rides
+// in the frame header, so the body carries only the thread ids.
+std::vector<std::byte> build_thread_id_list_body(std::span<const std::uint64_t> thread_ids);
+
+// continue_spu_group (0x201) / stop_spu_group (0x205): a bare u32 group id, the same shape get_spu_group_info takes
+std::vector<std::byte> build_spu_group_body(std::uint32_t group_id);
+
+// set_ppu_breakpoint (0x502) and clear_ppu_breakpoint (0x503) both take a bare u64 address and echo it back
+std::vector<std::byte> build_breakpoint_body(std::uint64_t address);
+std::optional<std::uint64_t> parse_breakpoint_reply(const response& r);
+
+// step_ppu_thread (0x200012): a temporary breakpoint at the address the thread should stop on next.
+std::vector<std::byte> build_step_body(std::uint64_t address, std::uint64_t thread_id);
+
+struct ppu_register_ack {
+    std::uint32_t gpr_requested = 0, gpr_accepted = 0;
+    std::uint32_t fpr_requested = 0, fpr_accepted = 0;
+    std::uint16_t spr_requested = 0, spr_accepted = 0;
+    std::uint32_t vmx_requested = 0, vmx_accepted = 0;
+};
+std::optional<ppu_register_ack> parse_ppu_register_ack(const response& r);
+
+// write_memory (0x301)
+std::vector<std::byte> build_write_memory_body(std::uint64_t address, std::span<const std::byte> data);
+
+// write_ppu_registers (0x401):
+std::vector<std::byte> build_write_ppu_registers_body(
+    std::uint64_t thread_id, const ppu_register_select& select,
+    std::span<const std::uint64_t> values);
+
+std::vector<std::byte> build_write_ppu_gpr_body(
+    std::uint64_t thread_id, unsigned index, std::uint64_t value);
+
+// set_data_watchpoint (0x20000a): one u64, the address with the mode in its low
+// three bits. There is one watchpoint and it covers 8 bytes.
+inline constexpr std::uint32_t watch_off    = 4u;
+inline constexpr std::uint32_t watch_read   = 5u;
+inline constexpr std::uint32_t watch_write  = 6u;
+inline constexpr std::uint32_t watch_access = 7u;
+
+constexpr std::uint64_t watch_base(std::uint64_t address) noexcept { return address & ~std::uint64_t{7}; }
+constexpr bool is_watch_mode(std::uint32_t mode) noexcept { return mode >= watch_read && mode <= watch_access; }
+std::vector<std::byte> build_watchpoint_body(std::uint64_t address, std::uint32_t mode);
+
+// stop_event (0x80000b00)
+struct stop_event {
+    std::uint32_t reason    = 0;
+    std::uint64_t thread_id = 0;
+    std::uint64_t address   = 0;
+    std::uint64_t stack_pointer = 0;
+    std::uint64_t fault_address = 0;   // alignment errors only
+    std::uint32_t spu_group  = 0;
+    std::uint32_t spu_thread = 0;
+};
+
+constexpr bool is_spu_event(std::uint32_t reason) noexcept {
+    return reason == 0x30u || reason == 0x32u || reason == 0x33u;
+}
+inline constexpr std::uint32_t event_process_created  = 0x00u;
+inline constexpr std::uint32_t event_process_exit     = 0x01u;
+inline constexpr std::uint32_t event_process_killed   = 0x02u;
+inline constexpr std::uint32_t stop_reason_breakpoint = 0x10u;  // 37 byte body
+inline constexpr std::uint32_t stop_reason_alignment  = 0x12u;  // own layout, see parse_stop_event
+inline constexpr std::uint32_t stop_reason_bad_access = 0x16u;
+inline constexpr std::uint32_t stop_reason_watchpoint = 0x19u;  // before the access happens
+inline constexpr std::uint32_t stop_reason_halted     = 0x1au;  // 37 byte body
+inline constexpr std::uint32_t stop_reason_start      = 0x1bu;  // loaded for debugging, at its first instruction
+inline constexpr std::uint32_t event_thread           = 0x20u;  // 17 byte body
+inline constexpr std::uint32_t event_spu_image        = 0x30u;  // path string
+inline constexpr std::uint32_t event_spu_ids          = 0x32u;
+inline constexpr std::uint32_t event_spu_short        = 0x33u;
+inline constexpr std::uint32_t event_unknown_40       = 0x40u;
+
+// only these carry a thread id, address and stack pointer
+constexpr bool is_ppu_thread_stop(std::uint32_t reason) noexcept {
+    return reason == stop_reason_breakpoint || reason == stop_reason_alignment || reason == stop_reason_bad_access
+        || reason == stop_reason_watchpoint || reason == stop_reason_halted || reason == stop_reason_start;
+}
+const char* stop_reason_name(std::uint32_t reason) noexcept;
+std::optional<stop_event> parse_stop_event(const response& r);
+
 } // namespace opentm::tm_core::dbgp

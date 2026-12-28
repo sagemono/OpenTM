@@ -30,6 +30,9 @@ struct target_record {
     QString image_capture_dir;
     enum reset_mode_t { reset_debug_mode = 0, reset_ssm_mode = 1, reset_release_mode = 2, reset_advanced = 3 };
     int     reset_mode         = reset_debug_mode;
+    // quick restarts the lpar, full the whole system; soft lets it shut down first
+    enum reset_kind_t { reset_full_soft = 0, reset_full_hard = 1, reset_quick_soft = 2, reset_quick_hard = 3 };
+    int     reset_kind         = reset_full_soft;
     quint64 reset_boot_value   = 0x10;
     quint64 reset_boot_mask    = 0x11;
     quint64 reset_system_value = 0x0;

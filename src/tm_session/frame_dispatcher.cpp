@@ -187,8 +187,7 @@ void frame_dispatcher::on_frame_received(opentm::tm_core::deci3_frame f) {
         } else if (marker == 0x09 || marker == 0x0b || marker == 0x0d
                    || marker == 0x17 || marker == 0x19) {
             // delete / mkdir / rename / chmod / utime all answer with sub-op + 1
-            // and carry their lv2 status in the outer header
-            emit dfmp_op_reply(seq, marker, be_u32_at(f.payload, 12));
+            emit dfmp_op_reply(seq, marker, parse_file_op_status(f.payload));
         } else {
             emit dfmp_get_entries_reply(seq, body);
         }
@@ -199,7 +198,7 @@ void frame_dispatcher::on_frame_received(opentm::tm_core::deci3_frame f) {
         const QByteArray text(reinterpret_cast<const char*>(f.payload.data() + 8), static_cast<int>(f.payload.size() - 8));
         const QString decoded = QString::fromUtf8(text);
         emit tty_text(decoded);
-        emit tty_stream_text(tty_stream_of(be_u32_at(f.payload, 4)), decoded);
+        emit tty_stream_text(tty_stream_of(f.session_b), decoded);
     }
     emit raw_frame(f);
 }

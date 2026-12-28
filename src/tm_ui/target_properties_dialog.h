@@ -109,6 +109,7 @@ private:
     QLineEdit* reset_sys_val_   = nullptr;
     QLineEdit* reset_sys_mask_  = nullptr;
     QCheckBox* reset_display_   = nullptr;
+    QComboBox* reset_kind_      = nullptr;   // in the order of reset_kind_t
     QComboBox* reset_mode_      = nullptr;
     QSpinBox* to_default_   = nullptr;
     QSpinBox* to_reset_     = nullptr;

@@ -56,6 +56,7 @@ TEST_CASE("target_record survives a round trip", "[target_record_codec]") {
 TEST_CASE("64-bit reset values survive the JSON hop", "[target_record_codec]") {
     target_record in;
     in.reset_mode         = target_record::reset_advanced;
+    in.reset_kind         = target_record::reset_quick_hard;
     in.reset_boot_value   = 0x0123456789ABCDEFull;
     in.reset_boot_mask    = 0xFEDCBA9876543210ull;
     in.reset_system_value = 0xFFFFFFFFFFFFFFFFull;
@@ -64,6 +65,7 @@ TEST_CASE("64-bit reset values survive the JSON hop", "[target_record_codec]") {
     const auto out = target_record_from_json(target_record_to_json(in));
 
     CHECK(out.reset_mode         == target_record::reset_advanced);
+    CHECK(out.reset_kind         == target_record::reset_quick_hard);
     CHECK(out.reset_boot_value   == in.reset_boot_value);
     CHECK(out.reset_boot_mask    == in.reset_boot_mask);
     CHECK(out.reset_system_value == in.reset_system_value);

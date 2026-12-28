@@ -13,6 +13,8 @@ add_library(tm_session STATIC
     host_file_server.h
     kernel_explorer_controller.cpp
     kernel_explorer_controller.h
+    debug_controller.cpp
+    debug_controller.h
     tsmp_helpers.h
     session_api.h
     rpc_client.cpp
@@ -24,7 +26,11 @@ add_library(tm_session STATIC
     session_factory.cpp
     session_factory.h
     target_record.h
+    target_address.h
+    server_version.h
     load_options.h
+    load_reply.h
+    symbol_files.h
     load_options_codec.cpp
     load_options_codec.h
     target_record_codec.cpp
@@ -42,4 +48,5 @@ target_link_libraries(tm_session
         Qt6::Network
 )
 
+opentm_use_build_info(tm_session)
 opentm_target_speedup(tm_session NETWORK)

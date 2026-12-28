@@ -18,7 +18,7 @@ ctest --preset msvc-debug
 
 ### Without vcpkg
 
-vcpkg builds Qt from source, which takes the better part of an hour the first time. If you already have a Qt from the official installer, `msvc-release-prebuilt-qt` skips vcpkg entirely and takes Qt from `CMAKE_PREFIX_PATH` instead - Catch2 is fetched by CMake, so there is nothing else vcpkg was providing.
+vcpkg builds Qt from source, which takes the better part of an hour the first time. If you already have a Qt from the official installer, `msvc-release-prebuilt-qt` skips vcpkg entirely and takes Qt from `CMAKE_PREFIX_PATH` instead - Catch2 and capstone are fetched by CMake, so there is nothing else vcpkg was providing.
 
 ```powershell
 cmake --preset msvc-release-prebuilt-qt -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64

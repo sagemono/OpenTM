@@ -1,6 +1,6 @@
 include(GNUInstallDirs)
 
-set(OPENTM_RUNTIME_TARGETS opentm_app opentm_cli opentm_server opentm_tray)
+set(OPENTM_RUNTIME_TARGETS opentm_app opentm_cli opentm_dbg opentm_server opentm_tray)
 
 if(UNIX AND NOT APPLE)
     set_target_properties(${OPENTM_RUNTIME_TARGETS} PROPERTIES

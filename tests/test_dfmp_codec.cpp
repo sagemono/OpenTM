@@ -278,3 +278,19 @@ TEST_CASE("rename and mkdir bodies follow the NS_FTP_DQ builders", "[dfmp]") {
         CHECK(body.back() == std::byte{0});
     }
 }
+
+TEST_CASE("a file operation reports its error behind the sub-op", "[dfmp]") {
+    auto reply = [](std::initializer_list<std::uint32_t> words) {
+        std::vector<std::byte> out(words.size() * 4 + 1);   // + frame trailer
+        std::size_t at = 0;
+        for (auto w : words) { write_be_u32(out.data() + at, w); at += 4; }
+        return out;
+    };
+
+    // a DEX console refusing a rename because the target exists
+    CHECK(parse_file_op_status(reply({0x8020000f, 0x197, 0x10, 0, 0, 0x0d, 0, 0x4, 0x80010014})) == 0x80010014u);
+    CHECK(parse_file_op_status(reply({0x8020000f, 0x195, 0x10, 0, 0, 0x0d, 0, 0, 0})) == 0);
+    // a refused request has a result and no body; the process id at +0x0c is not a status
+    CHECK(parse_file_op_status(reply({0x8020000f, 0x195, 0, 0x01000500, 0xffffffff})) == 0xffffffffu);
+    CHECK(parse_file_op_status(reply({0x8020000f, 0x195, 0, 0x01000500, 0})) == 0);
+}

@@ -1,11 +1,16 @@
 #include "remote_session.h"
 
 #include "load_options_codec.h"
+#include "server_version.h"
 #include "target_record_codec.h"
+
+#include <build_info.h>
 
 #include <tm_core/target_type.h>
 
 #include <QJsonArray>
+
+#include <utility>
 
 namespace opentm::tm_ui {
 
@@ -104,6 +109,15 @@ dbgp::container_info container_from(const QJsonObject& o) {
     return e;
 }
 
+quint64 hex_value(const QJsonValue& v) {
+    auto text = v.toString().trimmed();
+    if (text.isEmpty()) return 0;
+    if (text.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) text = text.mid(2);
+    bool ok = false;
+    const auto out = text.toULongLong(&ok, 16);
+    return ok ? out : 0;
+}
+
 template <typename T, typename Fn>
 QList<T> list_from(const QJsonArray& arr, Fn conv) {
     QList<T> out;
@@ -189,40 +203,77 @@ void remote_session::send(const QString& method, QJsonObject params) {
     });
 }
 
+void remote_session::check_server_build() {
+    if (server_checked_) return;
+    server_checked_ = true;
+    rpc_.call(QStringLiteral("server.version"), {},
+              [this](bool ok, const QJsonObject& v, const QString&) {
+        if (!ok) {
+            emit log_message(QStringLiteral("    !! this session server is older than this client. It will not share a console between apps. Restart it with 'opentm_dbg --restart-server', or quit the OpenTM tray."));
+            return;
+        }
+        emit log_message(QStringLiteral("    -- session server built %1%2").arg(v.value("build").toString(), v.value("debugger").toBool() ? QString() : QStringLiteral(" (no debugger support)")));
+
+        const auto own   = QStringLiteral(OPENTM_GIT_HASH);
+        const auto other = other_server_build(v, own);
+        if (other.isEmpty()) return;
+        const auto program = v.value("program").toString();
+        emit log_message(QStringLiteral("    !! the session server is another build (%1) than this program (%2), so fixes may be missing. "
+                                        "Quit the OpenTM tray, or end the opentm_tray process if it shows no icon, and start this program again.%3")
+                             .arg(other, own, program.isEmpty() ? QString() : QStringLiteral(" The server is %1").arg(program)));
+        emit server_build_differs(other, own);
+    });
+}
+
 void remote_session::set_target(const target_record& r) {
     record_ = r;
     handle_ = r.id.isEmpty() ? (r.name.isEmpty() ? QStringLiteral("%1:%2").arg(r.host).arg(r.port) : r.name) : r.id;
     peer_ = QStringLiteral("%1:%2").arg(r.host).arg(r.port);
     open_state_ = open_state::pending;
     open_error_.clear();
+    check_server_build();   // first, so the reason is on record if the server refuses the target
     // the whole record goes over: the server drives resets, WoL and file
     // serving from its own copy, so a partial one silently loses those settings
-    rpc_.call(QStringLiteral("target.open"), {{"record", target_record_to_json(r)}},
-              [this](bool ok, const QJsonObject&, const QString& err) {
+    QJsonObject params{{"record", target_record_to_json(r)}};
+    if (keep_server_settings_) {
+        const auto type = target_type_string(r.type);
+        params = {{"id", r.id}, {"name", r.name}, {"host", r.host}, {"port", r.port}, {"type", QString::fromLatin1(type.data(), static_cast<qsizetype>(type.size()))}};
+        if (!r.file_server_dir.isEmpty()) params["serve_dir"] = r.file_server_dir;
+    }
+    const auto open = ++open_id_;
+    rpc_.call(QStringLiteral("target.open"), params,
+              [this, open](bool ok, const QJsonObject& reply, const QString& err) {
+        if (open != open_id_) return;   // the record was sent again meanwhile, that answer counts
+        const bool connect_now = std::exchange(connect_when_open_, false);
         if (!ok) {
             open_state_ = open_state::failed;
             open_error_ = err;
-            emit error(QStringLiteral("target.open: %1").arg(err));
-            if (connect_when_open_) {
-                connect_when_open_ = false;
+            if (connect_now) {
                 connected_ = false;
                 state_     = opentm::tm_core::tcp_connection::state::disconnected;
                 emit connection_state_changed(state_);
             }
+            emit error(QStringLiteral("target.open: %1").arg(err));
             return;
         }
         open_state_ = open_state::ok;
-        refresh_status();
-        if (connect_when_open_) {
-            connect_when_open_ = false;
-            send_connect();
+        // the server may know this console under another handle
+        const auto given = reply.value("target").toString();
+        if (!given.isEmpty() && given != handle_) {
+            emit log_message(QStringLiteral("    -- attached to session '%1'").arg(given));
+            handle_ = given;
         }
+        refresh_status();
+        if (connect_now) send_connect();
     });
 }
 
 void remote_session::clear_target() {
     record_      = {};
     handle_.clear();
+    ++open_id_;
+    connect_when_open_ = false;
+    open_state_ = open_state::none;
     connected_ = session_ready_ = false;
 }
 
@@ -265,6 +316,7 @@ void remote_session::send_connect() {
 }
 
 void remote_session::disconnect_from_target() {
+    connect_when_open_ = false;
     connected_ = session_ready_ = false;
     send(QStringLiteral("target.disconnect"));
 }
@@ -273,6 +325,10 @@ void remote_session::power_on()        { send(QStringLiteral("target.power_on"))
 void remote_session::power_off()       { send(QStringLiteral("target.power_off")); }
 void remote_session::power_off_force() { send(QStringLiteral("target.power_kill")); }
 void remote_session::wake_on_lan()     { send(QStringLiteral("target.wake_on_lan")); }
+void remote_session::reset_into(int kind, int mode) {
+    send(QStringLiteral("target.reset"), {{"kind", kind}, {"mode", mode}});
+}
+
 void remote_session::reset_current()   {
     send(QStringLiteral("target.reset"), {{"mode", QStringLiteral("current")}});
 }
@@ -382,6 +438,48 @@ void remote_session::on_event(const QString& target, const QString& name, const 
         emit transfer_failed(static_cast<std::uint32_t>(num(p.value("result"))));
     } else if (name == QLatin1String("install_reply")) {
         emit install_reply(static_cast<std::uint32_t>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_memory")) {
+        emit debug_memory_ready(hex_value(p.value("address")), QByteArray::fromHex(p.value("data").toString().toLatin1()));
+    } else if (name == QLatin1String("debug_memory_failed")) {
+        emit debug_memory_read_failed(hex_value(p.value("address")), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_memory_written")) {
+        emit debug_memory_written(hex_value(p.value("address")), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_registers")) {
+        opentm::tm_core::dbgp::ppu_registers regs;
+        regs.thread_id = hex_value(p.value("thread"));
+        regs.pc  = hex_value(p.value("pc"));
+        regs.lr  = hex_value(p.value("lr"));
+        regs.ctr = hex_value(p.value("ctr"));
+        regs.cr  = static_cast<std::uint32_t>(hex_value(p.value("cr")));
+        regs.xer   = hex_value(p.value("xer"));
+        regs.fpscr = static_cast<std::uint32_t>(hex_value(p.value("fpscr")));
+        // a server from before the masks sends neither them nor xer and fpscr
+        namespace dbgp = opentm::tm_core::dbgp;
+        const bool masks = p.contains("gpr_mask");
+        regs.gpr_mask = masks ? static_cast<std::uint32_t>(hex_value(p.value("gpr_mask"))) : 0xffffffffu;
+        regs.spr_mask = masks ? static_cast<std::uint16_t>(hex_value(p.value("spr_mask")))
+                              : static_cast<std::uint16_t>(dbgp::spr_pc | dbgp::spr_cr | dbgp::spr_lr | dbgp::spr_ctr);
+        const auto gprs = p.value("gpr").toArray();
+        for (int i = 0; i < gprs.size() && i < static_cast<int>(regs.gpr.size()); ++i) {
+            regs.gpr[static_cast<std::size_t>(i)] = hex_value(gprs.at(i));
+        }
+        emit debug_registers_ready(regs.thread_id, regs);
+    } else if (name == QLatin1String("debug_registers_written")) {
+        emit debug_registers_written(hex_value(p.value("thread")), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_breakpoint_added")) {
+        emit debug_breakpoint_added(hex_value(p.value("address")), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_breakpoint_removed")) {
+        emit debug_breakpoint_removed(hex_value(p.value("address")), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_watchpoint")) {
+        emit debug_watchpoint_changed(hex_value(p.value("address")), static_cast<quint32>(num(p.value("mode"))), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_stopped")) {
+        emit debug_thread_stopped(hex_value(p.value("thread")), hex_value(p.value("address")), static_cast<quint32>(num(p.value("reason"))));
+    } else if (name == QLatin1String("debug_running")) {
+        emit debug_running_changed(p.value("running").toBool());
+    } else if (name == QLatin1String("debug_halted")) {
+        emit debug_halt_finished(static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("debug_process")) {
+        emit debug_process_changed(static_cast<quint32>(num(p.value("pid"))));
     } else if (name == QLatin1String("conn_state")) {
         using state = opentm::tm_core::tcp_connection::state;
         state_ = static_cast<state>(p.value("state").toInt());
@@ -443,6 +541,63 @@ void remote_session::on_event(const QString& target, const QString& name, const 
         else if (kind == QLatin1String("event_queues")) emit event_queues_ready(pid, list_from<dbgp::event_queue_info>(items, evq_from));
         else if (kind == QLatin1String("containers"))   emit containers_ready(pid, list_from<dbgp::container_info>(items, container_from));
     }
+}
+
+namespace {
+QString hex_of(quint64 v) { return QStringLiteral("0x%1").arg(v, 0, 16); }
+QJsonArray hex_list(const QList<quint64>& vs) {
+    QJsonArray a;
+    for (auto v : vs) a.append(hex_of(v));
+    return a;
+}
+} // namespace
+
+void remote_session::debug_read_memory(quint64 address, quint32 length) {
+    send(QStringLiteral("debug.read_memory"), {{"address", hex_of(address)}, {"length", static_cast<int>(length)}});
+}
+
+void remote_session::debug_write_memory(quint64 address, QByteArray data) {
+    send(QStringLiteral("debug.write_memory"), {{"address", hex_of(address)}, {"data", QString::fromLatin1(data.toHex())}});
+}
+
+void remote_session::debug_read_registers(quint64 thread_id) {
+    send(QStringLiteral("debug.read_registers"), {{"thread", hex_of(thread_id)}});
+}
+
+void remote_session::debug_write_gpr(quint64 thread_id, unsigned index, quint64 value) {
+    send(QStringLiteral("debug.write_gpr"), {{"thread", hex_of(thread_id)}, {"index", static_cast<int>(index)}, {"value", hex_of(value)}});
+}
+
+void remote_session::debug_set_breakpoint(quint64 address) {
+    send(QStringLiteral("debug.set_breakpoint"), {{"address", hex_of(address)}});
+}
+
+void remote_session::debug_clear_breakpoint(quint64 address) {
+    send(QStringLiteral("debug.clear_breakpoint"), {{"address", hex_of(address)}});
+}
+
+void remote_session::debug_set_watchpoint(quint64 address, quint32 mode) {
+    namespace dbgp = opentm::tm_core::dbgp;
+    const auto access = mode == dbgp::watch_read ? QStringLiteral("read") : mode == dbgp::watch_access ? QStringLiteral("access") : QStringLiteral("write");
+    send(QStringLiteral("debug.set_watchpoint"), {{"address", QStringLiteral("0x%1").arg(address, 0, 16)}, {"access", access}});
+}
+
+void remote_session::debug_clear_watchpoint() { send(QStringLiteral("debug.clear_watchpoint")); }
+
+void remote_session::debug_resume(QList<quint64> thread_ids) {
+    send(QStringLiteral("debug.resume"), {{"threads", hex_list(thread_ids)}});
+}
+
+void remote_session::debug_halt(QList<quint64> thread_ids) {
+    send(QStringLiteral("debug.halt"), {{"threads", hex_list(thread_ids)}});
+}
+
+void remote_session::debug_step_to(quint64 thread_id, QList<quint64> addresses, QList<quint64> others) {
+    send(QStringLiteral("debug.step"), {{"thread", hex_of(thread_id)}, {"addresses", hex_list(addresses)}, {"others", hex_list(others)}});
+}
+
+void remote_session::debug_set_process(std::uint32_t pid) {
+    send(QStringLiteral("debug.attach"), {{"pid", QString::number(pid)}});
 }
 
 } // namespace opentm::tm_ui

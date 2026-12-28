@@ -1,9 +1,3 @@
-// verified against captures:
-//   0x01000300  setmonitor "Warning: unavailable resolution"  stream 3
-//   0x01010200  setmonitor "monitorType = 9 ... OK"           stream 2
-//   0x01020200  game stdout (b00_load_from_disk)              stream 2
-//   0x01000500  "[DA]: [LAUNCH_GAME_PARAM] reply failed"      stream 5
-// TODO: add more streams since TM support it
 #pragma once
 
 #include <cstdint>
@@ -13,12 +7,15 @@ namespace opentm::tm_core {
 
 inline constexpr std::uint8_t tty_stream_count = 0x12;
 
-constexpr std::uint8_t tty_stream_of(std::uint32_t marker) noexcept {
-    return static_cast<std::uint8_t>((marker >> 8) & 0xffu);
-}
-
-constexpr std::uint8_t tty_unit_of(std::uint32_t marker) noexcept {
-    return static_cast<std::uint8_t>((marker >> 16) & 0xffu);
+// The channel (0-15) a program writes to is the second byte of the frame's session_b, and channel 0 is
+// PPU. The second word of the payload is the process id. Seen on a DEX console:
+//   session_b 0x02000080, id 0x01000400  debug agent                        PPU
+//   session_b 0x02010080, id 0x01000500  stdout of a PSL1GHT program        PPU (STDERR)
+//   session_b 0x02020080, id 0x01000500  stderr of a PSL1GHT program        SPU
+// PSL1GHT uses the file number as the channel, so its output is one further than the names say.
+constexpr std::uint8_t tty_stream_of(std::uint32_t session_b) noexcept {
+    const auto channel = static_cast<std::uint8_t>((session_b >> 16) & 0xffu);
+    return channel < 0x10 ? static_cast<std::uint8_t>(channel + 2) : std::uint8_t{0};   // 0x80 is the CP
 }
 
 constexpr std::string_view tty_stream_name(std::uint8_t stream) noexcept {

@@ -13,6 +13,8 @@ load_options fully_populated() {
     o.cmdline                  = QStringLiteral("--verbose --level 3");
     o.home_dir                 = QStringLiteral("/dev_hdd0/game/TEST00000");
     o.reset_target             = true;
+    o.reset_kind               = 2;
+    o.reset_mode               = 1;
     o.clear_streams            = false;
     o.enable_debug_module      = true;
     o.disable_ppu_debug        = true;
@@ -99,7 +101,7 @@ TEST_CASE("numeric fields accept both spellings", "[load_options]") {
 
 TEST_CASE("every marshalled field appears in the JSON", "[load_options]") {
     const auto j = load_options_to_json(fully_populated());
-    REQUIRE(j.size() == 42);
+    REQUIRE(j.size() == 44);
     REQUIRE(j.contains(QStringLiteral("stack_size")));
     REQUIRE(j.contains(QStringLiteral("core_dump_location")));
     REQUIRE(j.contains(QStringLiteral("bootable_msg_dir")));

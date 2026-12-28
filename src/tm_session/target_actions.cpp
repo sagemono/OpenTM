@@ -1,5 +1,6 @@
 #include "target_actions.h"
 
+#include "reset_choice.h"
 #include "session_controller.h"
 #include "tsmp_helpers.h"
 
@@ -40,6 +41,7 @@ QByteArray reset_payload(std::uint64_t boot_value, std::uint64_t boot_mask) {
 
 target_actions::target_actions(opentm::tm_core::tcp_connection* conn, session_controller* sess, QObject* parent) : QObject(parent), connection_(conn), session_(sess) {
     connect(sess, &session_controller::debug_agent_ready, this, &target_actions::on_debug_agent_ready);
+    connect(sess, &session_controller::session_ready, this, &target_actions::resume_pending_load);
     pending_load_timeout_.setSingleShot(true);
     pending_load_timeout_.setInterval(120000);
     connect(&pending_load_timeout_, &QTimer::timeout, this, [this] {
@@ -71,6 +73,13 @@ void target_actions::drop_pending_load(const QString& why) {
 
 void target_actions::on_debug_agent_ready() {
     if (!pending_load_) return;
+    pending_load_->agent_up = true;
+    resume_pending_load();
+}
+
+// The agent can report in before the session is set up again, and the load needs both.
+void target_actions::resume_pending_load() {
+    if (!pending_load_ || !pending_load_->agent_up || !session_->is_ready()) return;
     const auto p = *pending_load_;
     pending_load_.reset();
     pending_load_timeout_.stop();
@@ -118,41 +127,45 @@ void target_actions::power_off_force() {
     send_session_tsmp(opentm::tm_core::tsmp_cmd::power_off, {}, tr("power off (forced terminate)"));
 }
 
-void target_actions::reset_debug() {
-    if (!require_ready(tr("Reset"))) return;
-    send_reset_sequence(0x10, 0x11, tr("Debug Mode"));
-}
+void target_actions::reset_debug() { reset_into(target_.reset_kind, target_record::reset_debug_mode); }
 
-void target_actions::reset_ssm() {
-    if (!require_ready(tr("Reset"))) return;
-    send_reset_sequence(0x11, 0x11, tr("SSM"));
-}
+void target_actions::reset_ssm() { reset_into(target_.reset_kind, target_record::reset_ssm_mode); }
 
-void target_actions::reset_current() {
+void target_actions::reset_current() { reset_into(target_.reset_kind, target_.reset_mode); }
+
+void target_actions::reset_into(int kind, int mode) {
     if (!require_ready(tr("Reset"))) return;
-    switch (target_.reset_mode) {
+    switch (mode) {
     case target_record::reset_ssm_mode:
-        send_reset_sequence(0x11, 0x11, tr("System Software Mode"));
+        send_reset_sequence(0x11, 0x11, reset_mode_name(mode), kind);
         break;
     case target_record::reset_release_mode:
-        send_reset_sequence(0x01, 0x11, tr("Release Mode"));
+        send_reset_sequence(0x01, 0x11, reset_mode_name(mode), kind);
         break;
     case target_record::reset_advanced:
-        send_reset_sequence(target_.reset_boot_value, target_.reset_boot_mask, tr("Advanced (boot=0x%1/0x%2)").arg(target_.reset_boot_value, 0, 16).arg(target_.reset_boot_mask, 0, 16));
+        send_reset_sequence(target_.reset_boot_value, target_.reset_boot_mask, tr("Advanced (boot=0x%1/0x%2)").arg(target_.reset_boot_value, 0, 16).arg(target_.reset_boot_mask, 0, 16), kind);
         break;
     case target_record::reset_debug_mode:
     default:
-        send_reset_sequence(0x10, 0x11, tr("Debug Mode"));
+        send_reset_sequence(0x10, 0x11, reset_mode_name(mode), kind);
         break;
     }
 }
 
-void target_actions::send_reset_sequence(std::uint64_t boot_value, std::uint64_t boot_mask, const QString& label) {
+void target_actions::send_reset_sequence(std::uint64_t boot_value, std::uint64_t boot_mask, const QString& label, int kind) {
     using namespace opentm::tm_core;
     send_session_tsmp(tsmp_cmd::set_boot_param, reset_payload(boot_value, boot_mask), tr("reset %1 - set boot param (boot=0x%2)").arg(label).arg(boot_value, 0, 16));
     send_session_tsmp(tsmp_cmd::get_boot_param, reset_lpar_payload(), tr("reset %1 - read back boot param").arg(label));
     send_session_tsmp(tsmp_cmd::get_sys_param, QByteArray(), tr("reset %1 - read back system param").arg(label));
-    send_session_tsmp(tsmp_cmd::reboot, QByteArray(), tr("reset %1 - reboot").arg(label));
+    emit restart_requested();
+    const auto tag = tr("%1 into %2").arg(reset_kind_name(kind), label);
+    switch (kind) {
+    case target_record::reset_quick_soft: send_session_tsmp(tsmp_cmd::lpar_reboot, reset_lpar_payload(), tag); break;
+    case target_record::reset_quick_hard: send_session_tsmp(tsmp_cmd::lpar_reset, reset_lpar_payload(), tag); break;
+    case target_record::reset_full_hard:  send_session_tsmp(tsmp_cmd::reset, QByteArray(), tag); break;
+    case target_record::reset_full_soft:
+    default:                              send_session_tsmp(tsmp_cmd::reboot, QByteArray(), tag); break;
+    }
 }
 
 void target_actions::request_lpar_status() {
@@ -242,12 +255,19 @@ void target_actions::send_preload_handshake() {
 
 void target_actions::send_load_executable(const QString& file, const load_options& opts) {
     if (!require_ready(tr("Load Executable"))) return;
+    const int reset_kind = opts.reset_kind >= 0 ? opts.reset_kind : target_.reset_kind;
+    const int reset_mode = opts.reset_mode >= 0 ? opts.reset_mode : target_.reset_mode;
+    if (opts.reset_target && reset_mode == target_record::reset_release_mode) {
+        emit log_message(tr("    !! Load Executable: not after a reset into Release Mode, the console has no debug agent then"));
+        emit status_message(tr("Load cancelled: nothing can be loaded in Release Mode"));
+        return;
+    }
     if (opts.clear_streams) {
         emit clear_console();
         emit log_message(tr("    -- clear console output streams"));
     }
     const bool already_debug = session_->current_boot_mode() == opentm::tm_core::tsmp_boot_mode::debug;
-    if (opts.reset_target && already_debug) {
+    if (opts.reset_target && already_debug && opts.reset_kind < 0 && reset_mode == target_record::reset_debug_mode) {
         emit log_message(tr("    -- already in Debug Mode: skipping the reset"));
     } else if (opts.reset_target) {
         load_options resumed = opts;
@@ -255,10 +275,10 @@ void target_actions::send_load_executable(const QString& file, const load_option
         resumed.clear_streams = false;
         pending_load_ = pending_load{file, resumed};
         pending_load_timeout_.start();
-        emit log_message(tr("    -- reset target (debug mode) requested by dialog"));
+        emit log_message(tr("    -- reset target requested by dialog"));
         emit log_message(tr("    -- load of %1 held until the debug agent is back").arg(file));
         emit status_message(tr("Resetting %1 - the load starts when it is back up").arg(target_.name.isEmpty() ? target_.host : target_.name));
-        reset_debug();
+        reset_into(reset_kind, reset_mode);
         return;
     }
 

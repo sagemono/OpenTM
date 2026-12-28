@@ -1,5 +1,7 @@
 #include "target_properties_dialog.h"
 
+#include <tm_session/target_address.h>
+
 #include <QCheckBox>
 
 #include <algorithm>
@@ -203,6 +205,12 @@ QWidget* target_properties_dialog::build_tm_properties_page() {
     auto* conn = add_group(grid, nullptr, tr("Connection Properties"));
     host_ = add_text(grid, conn, tr("IP address or host name"), rec_.host);
     port_ = add_int(grid, conn, tr("Port"), rec_.port, 1, 65535);
+    connect(host_, &QLineEdit::editingFinished, this, [this] {
+        const auto address = parse_target_address(host_->text());
+        if (!address || address->port == 0) return;
+        host_->setText(address->host);
+        port_->setValue(address->port);
+    });
 
     auto* serving = add_group(grid, nullptr, tr("File Serving"));
     file_serv_ = add_text(grid, serving, tr("File server directory (app_home/)"), rec_.file_server_dir);
@@ -276,7 +284,8 @@ QWidget* target_properties_dialog::build_tm_properties_page() {
     capture_dir_  = add_text(grid, capture, tr("Image capture directory"), rec_.image_capture_dir);
 
     auto* reset = add_group(grid, nullptr, tr("Advanced Reset Settings"));
-    reset_mode_ = add_choice(grid, reset, tr("Reset type"), {tr("Debug Mode"), tr("System Software Mode"), tr("Release Mode"), tr("Advanced (explicit)")}, rec_.reset_mode);
+    reset_kind_ = add_choice(grid, reset, tr("Reset type"), {tr("Full Reset (Soft)"), tr("Full Reset (Hard)"), tr("Quick Reset (Soft)"), tr("Quick Reset (Hard)")}, rec_.reset_kind);
+    reset_mode_ = add_choice(grid, reset, tr("Reset mode"), {tr("Debug Mode"), tr("System Software Mode"), tr("Release Mode"), tr("Advanced (explicit)")}, rec_.reset_mode);
     reset_boot_val_  = add_text(grid, reset, tr("Boot parameters (value)"), QStringLiteral("0x%1").arg(rec_.reset_boot_value, 0, 16));
     reset_boot_mask_ = add_text(grid, reset, tr("Boot parameters (mask)"), QStringLiteral("0x%1").arg(rec_.reset_boot_mask, 0, 16));
     reset_sys_val_   = add_text(grid, reset, tr("System parameters (value)"), QStringLiteral("0x%1").arg(rec_.reset_system_value, 0, 16));
@@ -506,6 +515,7 @@ target_record target_properties_dialog::record() const {
     r.reset_system_mask  = hex_or(reset_sys_mask_->text(),  r.reset_system_mask);
     r.display_reset_settings = reset_display_->isChecked();
     r.reset_mode             = reset_mode_->currentIndex();
+    r.reset_kind             = reset_kind_->currentIndex();
 
     auto& L = r.load;
     L.use_elf_stack       = use_elf_stack_->isChecked();

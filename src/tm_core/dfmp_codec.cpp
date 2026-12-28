@@ -44,6 +44,13 @@ dfmp_decode_result decode_dfmp(std::span<const std::byte> buffer) noexcept {
     return r;
 }
 
+std::uint32_t parse_file_op_status(std::span<const std::byte> reply) noexcept {
+    // reads past the end give 0
+    if (const auto result = read_be_u32(reply, 0x10); result != 0) return result;
+    if (const auto error = read_be_u32(reply, 0x20); error != 0) return error;
+    return read_be_u32(reply, 0x1c);
+}
+
 std::vector<dfmp_file_entry> parse_get_entries_reply(
     std::span<const std::byte> reply_body)
 {

@@ -101,6 +101,7 @@ echo "[deploy] bundling Qt and dependencies"
     --appdir "$APPDIR" \
     -e "$APPDIR/usr/bin/opentm_app" \
     -e "$APPDIR/usr/bin/opentm_cli" \
+    -e "$APPDIR/usr/bin/opentm_dbg" \
     -e "$APPDIR/usr/bin/opentm_server" \
     -e "$APPDIR/usr/bin/opentm_tray" \
     -d "$APPDIR/usr/share/applications/opentm.desktop" \
@@ -126,7 +127,7 @@ Run bin/opentm_app. Qt is bundled in lib/ and plugins/, so nothing needs
 installing and nothing needs to be on LD_LIBRARY_PATH.
 
 Keep bin/ intact: opentm_app starts opentm_tray and opentm_server as
-siblings, and all four binaries have to stay in the same directory.
+siblings, and all five binaries have to stay in the same directory.
 
 To get a menu entry, copy share/applications/opentm.desktop into
 ~/.local/share/applications and edit Exec= to the full path of

@@ -1,5 +1,7 @@
 #include "rpc_server.h"
 
+#include <build_info.h>
+
 #include <tm_session/load_options_codec.h>
 #include <tm_session/target_record_codec.h>
 
@@ -13,6 +15,8 @@
 #include <QLocalSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
+
+#include <utility>
 
 namespace opentm::tm_server {
 
@@ -148,26 +152,68 @@ rpc_server::managed* rpc_server::open_target(const QJsonObject& p, QString& err)
     // adhoc callers such as the CLI get the name as their handle
     const QString handle = r.id.isEmpty() ? r.name : r.id;
 
+    // a session that never got through may have been opened with the wrong type; that must not block the right one
+    const auto is_idle = [](const managed* m) {
+        using state = opentm::tm_core::tcp_connection::state;
+        const auto st = m->session->connection_state();
+        return st == state::disconnected || st == state::error_state;
+    };
+    const auto retype = [&](managed* m) {
+        auto updated = m->session->target();
+        updated.type = r.type;
+        m->session->set_target(updated);
+        emit log_message(QStringLiteral("target '%1' changed to %2").arg(m->name, QString::fromUtf8(target_type_string(r.type).data())));
+    };
+
+    const auto apply_settings = [&](managed* m) {
+        const auto have = m->session->target();
+        if (p.contains("record")) {
+            // re opening with a full record is how the GUI pushes edited
+            // properties (reset mode, MAC, timeouts) into a live session
+            auto updated = r;
+            // opened under another handle: it keeps its identity, and the directory another program chose
+            if (m->handle != handle) {
+                updated.id   = have.id;
+                updated.name = have.name;
+                if (updated.file_server_dir.isEmpty()) updated.file_server_dir = have.file_server_dir;
+            }
+            m->session->set_target(updated);
+        } else if (!r.file_server_dir.isEmpty() && r.file_server_dir != have.file_server_dir) {
+            m->session->set_file_serving_dir(r.file_server_dir);
+        }
+    };
+
     if (auto it = sessions_.constFind(handle); it != sessions_.constEnd()) {
         auto* have_m = *it;
         const auto have = have_m->session->target();
-        if (have.host != r.host || have.port != r.port || have.type != r.type) {
+        const bool same_address = have.host == r.host && have.port == r.port;
+        const bool wrong_type   = same_address && have.type != r.type && is_idle(have_m);
+        if (wrong_type) retype(have_m);
+        if (!same_address || (have.type != r.type && !wrong_type)) {
             emit log_message(QStringLiteral("target '%1' moved from %2:%3 to %4:%5, reopening").arg(have_m->name, have.host).arg(have.port).arg(r.host).arg(r.port));
             close_target(handle);
         } else {
-            if (p.contains("record")) {
-                // re opening with a full record is how the GUI pushes edited
-                // properties (reset mode, MAC, timeouts) into a live session
-                have_m->session->set_target(r);
-            } else if (!r.file_server_dir.isEmpty() && r.file_server_dir != have.file_server_dir) {
-                have_m->session->set_file_serving_dir(r.file_server_dir);
-            }
+            apply_settings(have_m);
             if (have_m->name != r.name) {
                 const auto was = have_m->name;
                 have_m->name = r.name;
                 emit log_message(QStringLiteral("target '%1' renamed to '%2'").arg(was, r.name));
                 broadcast_event(handle, QStringLiteral("target_renamed"), {{"name", r.name}});
             }
+            return have_m;
+        }
+    }
+
+    for (auto* have_m : std::as_const(sessions_)) {
+        const auto& have = have_m->session->target();
+        if (have.host == r.host && have.port == r.port) {
+            if (have.type != r.type && !is_idle(have_m)) {
+                err = QStringLiteral("%1:%2 is already open as '%3' with another target type").arg(r.host).arg(r.port).arg(have_m->name);
+                return nullptr;
+            }
+            if (have.type != r.type) retype(have_m);
+            apply_settings(have_m);
+            emit log_message(QStringLiteral("'%1' is already open as '%2' - attaching to that session").arg(handle, have_m->handle));
             return have_m;
         }
     }
@@ -265,6 +311,47 @@ void rpc_server::wire_session_events(managed* m) {
     connect(s, &api::target_went_down, this, [this, tag](const QString& why) {
         broadcast_event(tag, QStringLiteral("target_down"), {{"reason", why}});
     });
+
+    connect(s, &api::debug_memory_ready, this, [this, tag](quint64 a, QByteArray d) {
+        broadcast_event(tag, QStringLiteral("debug_memory"), {{"address", hex(a)}, {"data", QString::fromLatin1(d.toHex())}});
+    });
+    connect(s, &api::debug_memory_read_failed, this, [this, tag](quint64 a, quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_memory_failed"), {{"address", hex(a)}, {"status", static_cast<qint64>(st)}});
+    });
+    connect(s, &api::debug_memory_written, this, [this, tag](quint64 a, quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_memory_written"), {{"address", hex(a)}, {"status", static_cast<qint64>(st)}});
+    });
+    connect(s, &api::debug_registers_ready, this,
+            [this, tag](quint64 tid, opentm::tm_core::dbgp::ppu_registers r) {
+        QJsonArray gprs;
+        for (auto v : r.gpr) gprs.append(hex(v));
+        broadcast_event(tag, QStringLiteral("debug_registers"), {{"thread", hex(tid)}, {"pc", hex(r.pc)}, {"lr", hex(r.lr)}, {"ctr", hex(r.ctr)}, {"cr", hex(r.cr)}, {"xer", hex(r.xer)}, {"fpscr", hex(r.fpscr)}, {"gpr", gprs}, {"gpr_mask", hex(r.gpr_mask)}, {"spr_mask", hex(r.spr_mask)}});
+    });
+    connect(s, &api::debug_registers_written, this, [this, tag](quint64 tid, quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_registers_written"), {{"thread", hex(tid)}, {"status", static_cast<qint64>(st)}});
+    });
+    connect(s, &api::debug_breakpoint_added, this, [this, tag](quint64 a, quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_breakpoint_added"), {{"address", hex(a)}, {"status", static_cast<qint64>(st)}});
+    });
+    connect(s, &api::debug_breakpoint_removed, this, [this, tag](quint64 a, quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_breakpoint_removed"), {{"address", hex(a)}, {"status", static_cast<qint64>(st)}});
+    });
+    connect(s, &api::debug_watchpoint_changed, this, [this, tag](quint64 a, quint32 mode, quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_watchpoint"), {{"address", hex(a)}, {"mode", static_cast<qint64>(mode)}, {"status", static_cast<qint64>(st)}});
+    });
+    connect(s, &api::debug_thread_stopped, this,
+            [this, tag](quint64 tid, quint64 a, quint32 reason) {
+        broadcast_event(tag, QStringLiteral("debug_stopped"), {{"thread", hex(tid)}, {"address", hex(a)}, {"reason", static_cast<qint64>(reason)}, {"reason_name", QString::fromLatin1(opentm::tm_core::dbgp::stop_reason_name(reason))}});
+    });
+    connect(s, &api::debug_running_changed, this, [this, tag](bool running) {
+        broadcast_event(tag, QStringLiteral("debug_running"), {{"running", running}});
+    });
+    connect(s, &api::debug_halt_finished, this, [this, tag](quint32 st) {
+        broadcast_event(tag, QStringLiteral("debug_halted"), {{"status", static_cast<qint64>(st)}});
+    });
+    connect(s, &api::debug_process_changed, this, [this, tag](quint32 pid) {
+        broadcast_event(tag, QStringLiteral("debug_process"), {{"pid", static_cast<qint64>(pid)}});
+    });
     connect(s, &api::transfer_finished, this, [this, tag] {
         broadcast_event(tag, QStringLiteral("transfer_finished"), {});
     });
@@ -341,6 +428,17 @@ void rpc_server::register_methods() {
     };
 
     // server
+    add("server.version", false, false, false,
+        "When this server was built, and what it can do. Use it to spot a server older than the client talking to it.",
+        [](managed*, const QJsonObject&, QString&) {
+            return QJsonObject{
+                {"build", QStringLiteral(__DATE__ " " __TIME__)},
+                {"commit", QStringLiteral(OPENTM_GIT_HASH)},
+                {"program", QCoreApplication::applicationFilePath()},
+                {"debugger", true},
+            };
+        });
+
     add("server.methods", false, false, false, "List available methods and their requirements.",
         [this](managed*, const QJsonObject&, QString&) {
             QJsonArray arr;
@@ -541,6 +639,157 @@ void rpc_server::register_methods() {
             });
     }
 
+    {
+        auto hex_arg = [](const QJsonObject& p, const char* key, bool* ok = nullptr) -> quint64 {
+            auto text = p.value(QLatin1String(key)).toString().trimmed();
+            if (text.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) text = text.mid(2);
+            bool parsed = false;
+            const auto v = text.toULongLong(&parsed, 16);
+            if (ok) *ok = parsed;
+            return parsed ? v : 0;
+        };
+        auto hex_list_arg = [](const QJsonObject& p, const char* key) {
+            QList<quint64> out;
+            for (const auto& v : p.value(QLatin1String(key)).toArray()) {
+                auto text = v.toString().trimmed();
+                if (text.startsWith(QLatin1String("0x"), Qt::CaseInsensitive)) text = text.mid(2);
+                bool parsed = false;
+                const auto x = text.toULongLong(&parsed, 16);
+                if (parsed) out.append(x);
+            }
+            return out;
+        };
+
+        add("debug.attach", true, true, true,
+            "Point the debugger at a process. Every other debug verb needs this first.",
+            [ack](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                if (!p.contains("pid")) { err = QStringLiteral("pid required"); return {}; }
+                m->session->debug_set_process(pid_of(p));
+                return ack("attached", p.value("pid"));
+            });
+
+        add("debug.read_memory", false, true, true,
+            "Read memory. Answers with a 'debug_memory' event.",
+            [ack, hex_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                bool ok = false;
+                const auto address = hex_arg(p, "address", &ok);
+                if (!ok) { err = QStringLiteral("address required, as hex"); return {}; }
+                const auto length = p.value("length").toInteger(0x100);
+                if (length < 1 || length > opentm::tm_ui::debug_controller::max_read) {
+                    err = QStringLiteral("length must be 1 to %1").arg(opentm::tm_ui::debug_controller::max_read);
+                    return {};
+                }
+                m->session->debug_read_memory(address, static_cast<quint32>(length));
+                return ack("requested", true);
+            });
+
+        add("debug.write_memory", true, true, true,
+            "Write memory. `data` is hex, two characters per byte.",
+            [ack, hex_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                bool ok = false;
+                const auto address = hex_arg(p, "address", &ok);
+                if (!ok) { err = QStringLiteral("address required, as hex"); return {}; }
+                const auto data = QByteArray::fromHex(p.value("data").toString().toLatin1());
+                if (data.isEmpty()) { err = QStringLiteral("data required, as hex"); return {}; }
+                m->session->debug_write_memory(address, data);
+                return ack("requested", true);
+            });
+
+        add("debug.read_registers", false, true, true,
+            "Read a thread's PPU registers. Answers with a 'debug_registers' event.",
+            [ack, hex_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                bool ok = false;
+                const auto thread = hex_arg(p, "thread", &ok);
+                if (!ok) { err = QStringLiteral("thread required, as hex"); return {}; }
+                m->session->debug_read_registers(thread);
+                return ack("requested", true);
+            });
+
+        add("debug.write_gpr", true, true, true,
+            "Write one general purpose register.",
+            [ack, hex_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                bool ok = false, ok_v = false;
+                const auto thread = hex_arg(p, "thread", &ok);
+                const auto value  = hex_arg(p, "value", &ok_v);
+                if (!ok || !ok_v) { err = QStringLiteral("thread and value required, as hex"); return {}; }
+                const auto index = p.value("index").toInt(-1);
+                if (index < 0 || index > 31) { err = QStringLiteral("index must be 0..31"); return {}; }
+                m->session->debug_write_gpr(thread, static_cast<unsigned>(index), value);
+                return ack("requested", true);
+            });
+
+        struct bp_verb { const char* name; bool set; const char* help; };
+        const bp_verb bps[] = {
+            {"debug.set_breakpoint",   true,  "Set a PPU breakpoint."},
+            {"debug.clear_breakpoint", false, "Clear a PPU breakpoint."},
+        };
+        for (const auto& b : bps) {
+            const bool set = b.set;
+            add(b.name, true, true, true, b.help,
+                [ack, hex_arg, set](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                    bool ok = false;
+                    const auto address = hex_arg(p, "address", &ok);
+                    if (!ok) { err = QStringLiteral("address required, as hex"); return {}; }
+                    if (set) m->session->debug_set_breakpoint(address);
+                    else     m->session->debug_clear_breakpoint(address);
+                    return ack("requested", true);
+                });
+        }
+
+        add("debug.set_watchpoint", true, true, true,
+            "Stop before the 8 aligned bytes around `address` are accessed. `access` is write (default), read or access. There is only one.",
+            [ack, hex_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                namespace dbgp = opentm::tm_core::dbgp;
+                bool ok = false;
+                const auto address = hex_arg(p, "address", &ok);
+                if (!ok) { err = QStringLiteral("address required, as hex"); return {}; }
+                const auto access = p.value("access").toString(QStringLiteral("write"));
+                quint32 mode = 0;
+                if (access == QLatin1String("write"))       mode = dbgp::watch_write;
+                else if (access == QLatin1String("read"))   mode = dbgp::watch_read;
+                else if (access == QLatin1String("access")) mode = dbgp::watch_access;
+                else { err = QStringLiteral("access must be write, read or access"); return {}; }
+                m->session->debug_set_watchpoint(address, mode);
+                return ack("requested", true);
+            });
+
+        add("debug.clear_watchpoint", true, true, true, "Remove the watchpoint.",
+            [ack](managed* m, const QJsonObject&, QString&) -> QJsonObject {
+                m->session->debug_clear_watchpoint();
+                return ack("requested", true);
+            });
+
+        add("debug.resume", true, true, true, "Continue the given threads.",
+            [ack, hex_list_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                const auto ids = hex_list_arg(p, "threads");
+                if (ids.isEmpty()) { err = QStringLiteral("threads required"); return {}; }
+                m->session->debug_resume(ids);
+                return ack("requested", true);
+            });
+
+        add("debug.halt", true, true, true, "Stop the given threads.",
+            [ack, hex_list_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                const auto ids = hex_list_arg(p, "threads");
+                if (ids.isEmpty()) { err = QStringLiteral("threads required"); return {}; }
+                m->session->debug_halt(ids);
+                return ack("requested", true);
+            });
+
+        add("debug.step", true, true, true,
+            "Step a thread. `addresses` lists every landing place to cover - a "
+            "conditional branch needs both the target and the fall-through. `others`, "
+            "optional, are threads to continue as well.",
+            [ack, hex_arg, hex_list_arg](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
+                bool ok = false;
+                const auto thread = hex_arg(p, "thread", &ok);
+                if (!ok) { err = QStringLiteral("thread required, as hex"); return {}; }
+                const auto addresses = hex_list_arg(p, "addresses");
+                if (addresses.isEmpty()) { err = QStringLiteral("addresses required"); return {}; }
+                m->session->debug_step_to(thread, addresses, hex_list_arg(p, "others"));
+                return ack("requested", true);
+            });
+    }
+
     // mutating
     add("process.load", true, true, true, "LOAD_EXT a host-side SELF. `options` takes any load_options field; " "anything omitted keeps its default.",
         [ack](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
@@ -596,15 +845,20 @@ void rpc_server::register_methods() {
             });
     }
 
-    add("target.reset", true, true, false, "Reset using the target's configured reset mode.",
+    add("target.reset", true, true, false, "Reset the target. Optional `mode` and `kind`; without them as configured for the target.",
         [ack](managed* m, const QJsonObject& p, QString& err) -> QJsonObject {
-            const auto mode = p.value("mode").toString(QStringLiteral("current"));
-            if (mode != QLatin1String("current")) {
-                err = QStringLiteral("only mode 'current' is supported; set the " "reset mode in the target's properties");
+            const auto& target = m->session->target();
+            const auto  mode = p.value("mode");
+            const auto  kind = p.value("kind");
+            const bool  as_set = mode.isUndefined() || mode.toString() == QLatin1String("current");
+            const int   into = as_set ? target.reset_mode : mode.toInt(-1);
+            const int   how  = kind.isUndefined() ? target.reset_kind : kind.toInt(-1);
+            if (into < 0 || into > 3 || how < 0 || how > 3) {
+                err = QStringLiteral("mode is 'current', 0 (debug), 1 (system software), 2 (release) or 3 (the target's own boot parameters); kind is 0 (full soft), 1 (full hard), 2 (quick soft) or 3 (quick hard)");
                 return {};
             }
-            m->session->reset_current();
-            return ack("reset", mode);
+            m->session->reset_into(how, into);
+            return ack("reset", QString::number(into));
         });
 
     add("settings.apply", true, true, true, "Transfer a host-side .SFT. Optional `size` overrides the file's own; " "follow with settings.commit and a reset.",

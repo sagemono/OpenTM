@@ -1,4 +1,6 @@
 #include "load_controller.h"
+#include <tm_session/load_reply.h>
+#include <tm_session/reset_choice.h>
 #include <tm_session/session_api.h>
 #include "../load_executable_dialog.h"
 
@@ -19,6 +21,7 @@ void load_controller::set_active_target_defaults(const QString& app_home, const 
 
 void load_controller::load_and_run() {
     load_executable_dialog dlg(default_app_home_, default_home_, dialog_parent_);
+    if (session_) dlg.describe_reset(reset_for_load_text(session_->target()));
     if (dlg.exec() != QDialog::Accepted) return;
     const auto r = dlg.selection();
     if (r.path.isEmpty()) return;
@@ -44,18 +47,7 @@ void load_controller::load_and_run() {
 }
 
 void load_controller::on_load_ext_reply(std::uint32_t lv2_status) {
-    QString meaning;
-    switch (lv2_status) {
-    case 0x00000000: meaning = tr("OK"); break;
-    case 0x80010002: meaning = tr("LV2_EPERM (operation not permitted)"); break;
-    case 0x80010006: meaning = tr("LV2_ENOENT (file not found)"); break;
-    case 0x80010008: meaning = tr("LV2_EACCES (SELF auth / permission denied)"); break;
-    case 0x80010009: meaning = tr("LV2_EFAULT"); break;
-    case 0x8001000d: meaning = tr("LV2_EAGAIN (resource busy)"); break;
-    case 0x8001001d: meaning = tr("LV2_EINVAL"); break;
-    case 0x80028f90: meaning = tr("process already running - reset target or terminate the running process first"); break;
-    default:         meaning = tr("LV2 status 0x%1").arg(lv2_status, 8, 16, QChar('0')); break;
-    }
+    const auto meaning = load_reply_text(lv2_status);
     emit log_message(tr("       >> LOAD_EXT reply: %1").arg(meaning));
     emit status_message(tr("Load: %1").arg(meaning));
 }

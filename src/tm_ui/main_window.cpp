@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include <tm_session/reset_choice.h>
 #include <tm_session/frame_dispatcher.h>
 #include <tm_session/file_explorer_controller.h>
 #include <tm_session/host_file_server.h>
@@ -58,6 +59,7 @@
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 
 namespace opentm::tm_ui {
 
@@ -355,6 +357,7 @@ void main_window::wire_slot_panels(target_slot* slot) {
     connect(s, &session_api::conds_ready,         k, &kernel_explorer_panel::on_conds_ready);
     connect(s, &session_api::event_queues_ready,  k, &kernel_explorer_panel::on_event_queues_ready);
     connect(s, &session_api::containers_ready,    k, &kernel_explorer_panel::on_containers_ready);
+
 }
 
 wire_log_panel* main_window::active_wire() const {
@@ -510,6 +513,17 @@ void main_window::build_menus() {
     power_off_force_action_ = power_menu->addAction(tr("Shutdown (&Force)"));
 
     reset_action_ = target_menu->addAction(tr("&Reset"));
+    auto* kind_menu = target_menu->addMenu(tr("Reset T&ype"));
+    kind_menu->setToolTipsVisible(true);
+    reset_kind_group_ = new QActionGroup(this);
+    for (const int kind : reset_kinds) {
+        auto* a = kind_menu->addAction(reset_kind_name(kind));
+        a->setCheckable(true);
+        a->setData(kind);
+        a->setToolTip(reset_kind_hint(kind));
+        reset_kind_group_->addAction(a);
+        connect(a, &QAction::triggered, this, [this, kind] { target_panel_->set_reset_kind_for_current(kind); });
+    }
     auto* reset_menu = target_menu->addMenu(tr("Reset &Mode"));
 
     auto* mode_menu = reset_menu;
@@ -676,10 +690,14 @@ void main_window::run_from_explorer(target_slot* slot, const QString& kit_path) 
         return;
     }
 
-    const auto& rec = slot->session->target();
+    const auto rec = slot->session->target();
+    if (rec.reset_mode == target_record::reset_release_mode) {
+        QMessageBox::information(this, tr("Run on Target"), tr("The target is set to be reset into Release Mode, where nothing can be loaded. Choose another mode at the Reset button first."));
+        return;
+    }
     const auto reply = QMessageBox::question(
         this, tr("Run on Target"),
-        tr("Run this executable on %1?\n\n%2\n\n""The target is reset into debug mode first, as Load and Run does.").arg(rec.name.isEmpty() ? rec.host : rec.name, kit_path),
+        tr("Run this executable on %1?\n\n%2\n\nThe target is reset first: %3.").arg(rec.name.isEmpty() ? rec.host : rec.name, kit_path, reset_for_load_text(rec)),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
     if (reply != QMessageBox::Yes) return;
 
@@ -738,6 +756,16 @@ void main_window::build_toolbar() {
     main_toolbar_->addAction(power_on_action_);
     main_toolbar_->addAction(power_off_action_);
     main_toolbar_->addAction(reset_action_);
+    if (auto* b = qobject_cast<QToolButton*>(main_toolbar_->widgetForAction(reset_action_))) {
+        auto* choice = new QMenu(b);
+        choice->setToolTipsVisible(true);
+        choice->addSection(tr("Reset Type"));
+        choice->addActions(reset_kind_group_->actions());
+        choice->addSection(tr("Reset Mode"));
+        choice->addActions(reset_mode_group_->actions());
+        b->setMenu(choice);
+        b->setPopupMode(QToolButton::MenuButtonPopup);
+    }
     main_toolbar_->addSeparator();
     main_toolbar_->addAction(wake_on_lan_action_);
     main_toolbar_->addSeparator();
@@ -1035,6 +1063,9 @@ void main_window::on_target_selection_changed() {
             a->setChecked(a->data().toInt() == r.reset_mode);
         }
     }
+    if (reset_kind_group_) {
+        for (auto* a : reset_kind_group_->actions()) a->setChecked(a->data().toInt() == r.reset_kind);
+    }
 }
 
 void main_window::on_target_context_menu(QPoint global_pos, bool has_target) {
@@ -1056,6 +1087,8 @@ void main_window::on_target_context_menu(QPoint global_pos, bool has_target) {
     power_sub->addAction(power_off_force_action_);
 
     menu.addAction(reset_action_);
+    auto* kind_sub = menu.addMenu(tr("Reset Type"));
+    if (reset_kind_group_) kind_sub->addActions(reset_kind_group_->actions());
     auto* reset_sub = menu.addMenu(tr("Reset Mode"));
     if (reset_mode_group_) {
         for (auto* a : reset_mode_group_->actions()) reset_sub->addAction(a);

@@ -47,6 +47,11 @@ constexpr field<bool> kBools[] = {
     {"bootable_msg_use_elf_dir", &load_options::bootable_msg_use_elf_dir},
 };
 
+constexpr field<int> kInts[] = {
+    {"reset_kind", &load_options::reset_kind},
+    {"reset_mode", &load_options::reset_mode},
+};
+
 constexpr field<QString> kStrings[] = {
     {"cmdline",          &load_options::cmdline},
     {"home_dir",         &load_options::home_dir},
@@ -65,6 +70,7 @@ QJsonObject load_options_to_json(const load_options& o) {
     QJsonObject j;
     for (const auto& f : kBools)   j[QLatin1String(f.name)] = o.*f.ptr;
     for (const auto& f : kStrings) j[QLatin1String(f.name)] = o.*f.ptr;
+    for (const auto& f : kInts)    j[QLatin1String(f.name)] = o.*f.ptr;
 
     for (const auto& f : kU32) {
         j[QLatin1String(f.name)] = QString::number(o.*f.ptr);
@@ -91,6 +97,7 @@ load_options load_options_from_json(const QJsonObject& j) {
         const auto v = j.value(QLatin1String(f.name));
         if (!v.isUndefined()) o.*f.ptr = v.toString();
     }
+    for (const auto& f : kInts) o.*f.ptr = j.value(QLatin1String(f.name)).toInt(o.*f.ptr);
     for (const auto& f : kU32) {
         o.*f.ptr = static_cast<std::uint32_t>(num(f.name, o.*f.ptr));
     }
@@ -102,6 +109,7 @@ load_options load_options_from_json(const QJsonObject& j) {
 bool operator==(const load_options& a, const load_options& b) {
     for (const auto& f : kBools)   if (a.*f.ptr != b.*f.ptr) return false;
     for (const auto& f : kStrings) if (a.*f.ptr != b.*f.ptr) return false;
+    for (const auto& f : kInts)    if (a.*f.ptr != b.*f.ptr) return false;
     for (const auto& f : kU32)     if (a.*f.ptr != b.*f.ptr) return false;
     return a.game_attribute     == b.game_attribute
         && a.core_dump_location == b.core_dump_location;
