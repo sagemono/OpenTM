@@ -674,7 +674,11 @@ void rpc_server::register_methods() {
                 bool ok = false;
                 const auto address = hex_arg(p, "address", &ok);
                 if (!ok) { err = QStringLiteral("address required, as hex"); return {}; }
-                const auto length = p.value("length").toInt(0x100);
+                const auto length = p.value("length").toInteger(0x100);
+                if (length < 1 || length > opentm::tm_ui::debug_controller::max_read) {
+                    err = QStringLiteral("length must be 1 to %1").arg(opentm::tm_ui::debug_controller::max_read);
+                    return {};
+                }
                 m->session->debug_read_memory(address, static_cast<quint32>(length));
                 return ack("requested", true);
             });

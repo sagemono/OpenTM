@@ -28,6 +28,7 @@ public:
     ~debug_controller() override;
 
     static constexpr std::uint32_t memory_chunk = 0x100;
+    static constexpr std::uint32_t max_read     = 0x100000;   // for one read_memory, every chunk is a request
 
     // an arbitrary window becomes this many aligned reads
     static constexpr quint64 chunk_base(quint64 address) noexcept {

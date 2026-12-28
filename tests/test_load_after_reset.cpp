@@ -16,6 +16,7 @@
 #include <functional>
 
 namespace core = opentm::tm_core;
+using opentm::tm_ui::debug_controller;
 using opentm::tm_ui::load_options;
 using opentm::tm_ui::target_record;
 using opentm::tm_ui::target_session;
@@ -360,4 +361,21 @@ TEST_CASE("nothing is written to another program that got the same process id", 
     wait_for([] { return false; }, 300);
     CHECK(f.console.written_at == 0);
     CHECK(f.console.trap_at == (again ? 0x13b38u : 0u));
+}
+
+TEST_CASE("a memory window ends with the address space", "[load_after_reset]") {
+    ensure_app();
+    fixture f;
+    f.session.debug_set_process(0x1000500);
+    const auto reads = [&](std::uint64_t address, std::uint32_t length) {
+        f.console.reads.clear();
+        f.session.debug_read_memory(address, length);
+        wait_for([] { return false; }, 300);
+        return f.console.reads;
+    };
+    CHECK(reads(0xfffffffffffffe00u, 0x200) == std::vector<std::uint64_t>{0xfffffffffffffe00u, 0xffffffffffffff00u});
+    CHECK(reads(0xfffffffffffffffcu, 0x200) == std::vector<std::uint64_t>{0xffffffffffffff00u});
+    CHECK(reads(0xffffffffffffffffu, 0xffffffffu) == std::vector<std::uint64_t>{0xffffffffffffff00u});
+    CHECK(reads(0x13337, 0x100) == std::vector<std::uint64_t>{0x13300, 0x13400});
+    CHECK(reads(0x10000, 0xffffffffu).size() == debug_controller::max_read / debug_controller::memory_chunk);
 }

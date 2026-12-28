@@ -190,18 +190,22 @@ void debug_controller::set_running(bool on) {
 void debug_controller::read_memory(quint64 address, quint32 length) {
     using namespace opentm::tm_core;
     if (length == 0) return;
+    length = std::min(length, max_read);
+    // nothing comes after the last address
+    if (const quint64 left = ~address; length - 1 > left) length = static_cast<quint32>(left) + 1;
 
-    const quint64 first = chunk_base(address);
-    const quint64 last  = chunk_base(address + length - 1);
+    const quint64 first  = chunk_base(address);
+    const int     chunks = chunk_count(address, length);
 
     const auto group = next_group_++;
     read_group g;
     g.address     = address;
     g.length      = length;
-    g.outstanding = chunk_count(address, length);
+    g.outstanding = chunks;
     reads_[group] = g;
 
-    for (quint64 at = first; at <= last; at += memory_chunk) {
+    for (int i = 0; i < chunks; ++i) {
+        const quint64 at = first + static_cast<quint64>(i) * memory_chunk;
         const auto body = dbgp::build_read_memory_request_body(at, memory_chunk);
         if (send_dbgp(dbgshl::cmd::read_memory, body, pending{kind::read_memory, at, 0, group}) == 0) {
             const auto it = reads_.find(group);
