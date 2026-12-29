@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <tm_ui/target_properties_xml.h>
+#include <tm_app/target_properties_xml.h>
 
 using namespace opentm::tm_ui;
 

@@ -1,6 +1,6 @@
 #include "kernel_explorer_panel.h"
 
-#include "../icons.h"
+#include <tm_ui/icons.h>
 
 #include <QApplication>
 #include <QClipboard>

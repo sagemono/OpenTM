@@ -1,6 +1,6 @@
 #include "target_panel.h"
 
-#include "../icons.h"
+#include <tm_ui/icons.h>
 
 #include <tm_core/arp_lookup.h>
 #include <tm_core/target_type.h>

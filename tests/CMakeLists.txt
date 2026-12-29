@@ -33,7 +33,7 @@ add_executable(tm_core_tests
     ${CMAKE_SOURCE_DIR}/src/tm_tray/owner_link.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_tray/owner_link.h
     test_exit_behaviour.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/target_properties_xml.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_app/target_properties_xml.cpp
     test_target_properties_xml.cpp
     test_stored_targets.cpp
 )
@@ -72,31 +72,15 @@ add_executable(tm_dbg_tests
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/source_panel.h
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/target_address_dialog.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/target_address_dialog.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/find_dialog.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/find_dialog.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/app_prefs.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/app_prefs.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/close_question.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/close_question.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/window_layout.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/window_layout.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/panels/console_panel.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/panels/console_panel.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.cpp
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.h
-    ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.qrc
 )
 
-set_target_properties(tm_dbg_tests PROPERTIES AUTOMOC ON AUTORCC ON)
+set_target_properties(tm_dbg_tests PROPERTIES AUTOMOC ON)
 
 target_link_libraries(tm_dbg_tests PRIVATE
     tm_core
     tm_session
     tm_launch
+    tm_ui
     Qt6::Core
     Qt6::Gui
     Qt6::Svg

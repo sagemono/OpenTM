@@ -82,3 +82,5 @@ about_dialog::about_dialog(QWidget* parent) : QDialog(parent) {
 }
 
 } // namespace opentm::tm_ui
+
+#include "moc_about_dialog.cpp"   // on its own, or the tray gets all windows of this library

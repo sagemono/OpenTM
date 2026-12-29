@@ -6,7 +6,9 @@
 |---|---|
 | `tm_core` | protocol codecs and the socket. No session state, no UI. |
 | `tm_session` | a session: handshake, dispatch, the controllers that own each feature |
-| `tm_ui` | the Qt window, panels and dialogs |
+| `tm_ui` | library of windows and helpers that several programs use: console panel, load and find dialogs, icons, style |
+| `tm_app` | the target manager: its window, panels and dialogs |
+| `tm_dbg` | the debugger |
 | `tm_server` | exposes a session over line delimited JSON |
 | `tm_launch` | single-instance handling and starting the tray/server |
 | `tm_cli`, `tm_tray` | thin executables over the above |

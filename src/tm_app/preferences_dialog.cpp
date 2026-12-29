@@ -1,6 +1,6 @@
 #include "preferences_dialog.h"
 
-#include "app_prefs.h"
+#include <tm_ui/app_prefs.h>
 
 #include <QCheckBox>
 #include <QComboBox>

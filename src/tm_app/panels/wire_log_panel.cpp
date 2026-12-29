@@ -1,8 +1,8 @@
 #include "wire_log_panel.h"
 
-#include "../icons.h"
+#include <tm_ui/icons.h>
 
-#include "../find_dialog.h"
+#include <tm_ui/find_dialog.h>
 
 #include <QAction>
 #include <QColor>

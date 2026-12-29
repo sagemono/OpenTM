@@ -1,8 +1,8 @@
 #include "file_explorer_panel.h"
 
-#include "../icons.h"
+#include <tm_ui/icons.h>
 
-#include "../app_prefs.h"
+#include <tm_ui/app_prefs.h>
 
 #include <QAbstractItemView>
 #include <QAction>

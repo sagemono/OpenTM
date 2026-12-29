@@ -1,6 +1,6 @@
 #include "discovery_dialog.h"
 
-#include "app_prefs.h"
+#include <tm_ui/app_prefs.h>
 
 #include <tm_core/arp_lookup.h>
 #include <tm_core/wol.h>

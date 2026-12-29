@@ -1,5 +1,5 @@
-#include "app_prefs.h"
-#include "app_style.h"
+#include <tm_ui/app_prefs.h>
+#include <tm_ui/app_style.h>
 #include "main_window.h"
 
 #include <tm_launch/launch.h>

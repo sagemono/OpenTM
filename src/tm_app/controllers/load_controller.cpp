@@ -2,7 +2,7 @@
 #include <tm_session/load_reply.h>
 #include <tm_session/reset_choice.h>
 #include <tm_session/session_api.h>
-#include "../load_executable_dialog.h"
+#include <tm_ui/load_executable_dialog.h>
 
 #include <QFileInfo>
 #include <QWidget>

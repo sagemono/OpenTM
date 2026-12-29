@@ -4,6 +4,10 @@
 #include <QPixmap>
 #include <QSvgRenderer>
 
+// The linker leaves the icons out of a program unless something in this library asks for them.
+// Has to be outside of the namespace.
+static const bool icons_loaded = [] { Q_INIT_RESOURCE(icons); return true; }();
+
 namespace opentm::tm_ui {
 
 QIcon app_icon(const QString& name) {
