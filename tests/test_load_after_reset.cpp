@@ -380,15 +380,18 @@ TEST_CASE("a memory window ends with the address space", "[load_after_reset]") {
     ensure_app();
     fixture f;
     f.session.debug_set_process(0x1000500);
-    const auto reads = [&](std::uint64_t address, std::uint32_t length) {
+    // a slow computer needs its time for the 4096 reads of the last window
+    const auto reads = [&](std::uint64_t address, std::uint32_t length, std::size_t expected) {
         f.console.reads.clear();
         f.session.debug_read_memory(address, length);
-        wait_for([] { return false; }, 300);
+        wait_for([&] { return f.console.reads.size() >= expected; }, 5000);
+        wait_for([] { return false; }, 100);   // and no more than that
         return f.console.reads;
     };
-    CHECK(reads(0xfffffffffffffe00u, 0x200) == std::vector<std::uint64_t>{0xfffffffffffffe00u, 0xffffffffffffff00u});
-    CHECK(reads(0xfffffffffffffffcu, 0x200) == std::vector<std::uint64_t>{0xffffffffffffff00u});
-    CHECK(reads(0xffffffffffffffffu, 0xffffffffu) == std::vector<std::uint64_t>{0xffffffffffffff00u});
-    CHECK(reads(0x13337, 0x100) == std::vector<std::uint64_t>{0x13300, 0x13400});
-    CHECK(reads(0x10000, 0xffffffffu).size() == debug_controller::max_read / debug_controller::memory_chunk);
+    CHECK(reads(0xfffffffffffffe00u, 0x200, 2) == std::vector<std::uint64_t>{0xfffffffffffffe00u, 0xffffffffffffff00u});
+    CHECK(reads(0xfffffffffffffffcu, 0x200, 1) == std::vector<std::uint64_t>{0xffffffffffffff00u});
+    CHECK(reads(0xffffffffffffffffu, 0xffffffffu, 1) == std::vector<std::uint64_t>{0xffffffffffffff00u});
+    CHECK(reads(0x13337, 0x100, 2) == std::vector<std::uint64_t>{0x13300, 0x13400});
+    const std::size_t most = debug_controller::max_read / debug_controller::memory_chunk;
+    CHECK(reads(0x10000, 0xffffffffu, most).size() == most);
 }
