@@ -11,6 +11,7 @@ target_link_libraries(opentm_cli
     PRIVATE
         tm_core
         tm_session
+        tm_launch
         Qt6::Core
         Qt6::Network
 )

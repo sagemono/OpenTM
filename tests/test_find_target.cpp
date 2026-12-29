@@ -83,3 +83,21 @@ TEST_CASE("a word that is no target is not taken for an address", "[find_target]
     CHECK(host.target->host == "kit");
     CHECK(find_target(all, {"kit:1000"}, nobody).target);   // clearly an address
 }
+
+TEST_CASE("an open connection to the wanted console is found", "[find_target]") {
+    const QList<target_record> all{stored("a", "PS3Dev", "kit.lan", 1000, target_type::cfw_dex)};
+    const QList<target_record> open{stored("x", "X", "10.0.0.5", 1000, target_type::cfw_dex), stored("y", "Y", "10.0.0.6", 8530, target_type::decr_tcp)};
+    const auto same = [](const QString& a, const QString& b) { return a == "10.0.0.5" && b == "kit.lan"; };
+    const auto id = [&](const target_query& q, const QList<target_record>& there) {
+        const auto r = find_open_target(there, find_target(all, q, nobody), same);
+        return r ? r->id : QStringLiteral("-");
+    };
+    CHECK(id({"PS3Dev"}, open) == "x");
+    CHECK(id({"10.0.0.5"}, open) == "x");                              // would be a DECR on 8530 otherwise
+    CHECK(id({"10.0.0.5:1000"}, open) == "x");
+    CHECK(id({"10.0.0.5:8530"}, open) == "-");                         // said so
+    CHECK(id({"10.0.0.5", 0, target_type::decr_tcp}, open) == "-");
+    CHECK(id({"10.0.0.7"}, open) == "-");
+    CHECK(id({"PS3Dve"}, open) == "-");
+    CHECK(id({"10.0.0.5"}, open + QList<target_record>{stored("z", "Z", "10.0.0.5", 2000, target_type::cfw_dex)}) == "-");   // which one?
+}

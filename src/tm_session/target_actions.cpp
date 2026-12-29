@@ -1,5 +1,6 @@
 #include "target_actions.h"
 
+#include "console_path.h"
 #include "reset_choice.h"
 #include "session_controller.h"
 #include "tsmp_helpers.h"
@@ -292,7 +293,7 @@ void target_actions::send_load_executable(const QString& file, const load_option
     emit log_message(tr(">>> Load Executable: %1 (%2 bytes)").arg(file).arg(fi.size()));
 
     QString wire_path;
-    const bool kit_side = file.startsWith(QStringLiteral("/app_home/")) || file.startsWith(QStringLiteral("/dev_")) || file.startsWith(QStringLiteral("/host_root/"));
+    const bool kit_side = is_console_path(file);
     if (kit_side) {
         wire_path = file;
     } else {

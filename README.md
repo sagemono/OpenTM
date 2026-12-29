@@ -11,7 +11,7 @@ holds sessions so several tools can drive one console at once.
 
 ```sh
 # run what you just built on a devkit, and fail the build if it asserts
-opentm_cli --host 192.0.2.10 --serve build --reset --load build/game.self \
+opentm_cli --target 192.0.2.10 --serve build --reset --load build/game.self \
            --pass-on "RESULT: OK" --fail-on "ASSERT|FATAL"
 ```
 

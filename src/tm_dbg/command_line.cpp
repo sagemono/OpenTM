@@ -1,6 +1,7 @@
 #include "command_line.h"
 
 #include <tm_core/target_type.h>
+#include <tm_session/console_path.h>
 #include <tm_session/find_target.h>
 
 #include <QCommandLineParser>
@@ -9,14 +10,6 @@
 #include <QObject>
 
 namespace opentm::tm_ui {
-
-namespace {
-
-bool is_on_console(const QString& path) {
-    return path.startsWith(QLatin1String("/dev_")) || path.startsWith(QLatin1String("/app_home/")) || path.startsWith(QLatin1String("/host_root/"));
-}
-
-} // namespace
 
 command_line read_command_line(const QStringList& arguments, const QList<target_record>& stored, const std::function<bool(const QString& host)>& known_host) {
     QCommandLineParser p;
@@ -106,7 +99,7 @@ command_line read_command_line(const QStringList& arguments, const QList<target_
             if (!dir.isDir()) return wrong(QObject::tr("there is no directory '%1'").arg(p.value(o_serve)));
             program.serve_dir = dir.absoluteFilePath();
         }
-        if (is_on_console(given)) {
+        if (is_console_path(given)) {
             program.path = given;
         } else {
             const QFileInfo file(given);

@@ -42,4 +42,11 @@ constexpr std::string_view tty_stream_name(std::uint8_t stream) noexcept {
     }
 }
 
+// Whether a program means it as its stdout. The console does not tell which library the program is built with.
+enum class tty_program { psl1ght, sdk };
+
+constexpr bool is_program_stdout(std::uint8_t stream, tty_program p) noexcept {
+    return p == tty_program::psl1ght ? stream == 0x03 : stream == 0x02 || stream == 0x04;   // the SDK's SPU printf is stdout too
+}
+
 } // namespace opentm::tm_core

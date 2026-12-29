@@ -497,6 +497,10 @@ void remote_session::on_event(const QString& target, const QString& name, const 
         emit session_invalidated();
     } else if (name == QLatin1String("load_reply")) {
         emit load_ext_reply(static_cast<std::uint32_t>(num(p.value("status"))));
+    } else if (name == QLatin1String("file_op")) {
+        emit file_op_finished(p.value("op").toString(), static_cast<quint32>(num(p.value("status"))));
+    } else if (name == QLatin1String("protocol_rejected")) {
+        emit protocol_rejected(static_cast<quint32>(num(p.value("proto"))), p.value("name").toString(), static_cast<quint8>(p.value("status").toInt()));
     } else if (name == QLatin1String("install_progress")) {
         emit install_progress(p.value("percent").toInt());
     } else if (name == QLatin1String("install_finished")) {

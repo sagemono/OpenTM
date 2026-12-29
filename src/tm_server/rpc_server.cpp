@@ -374,6 +374,12 @@ void rpc_server::wire_session_events(managed* m) {
     connect(s, &api::load_ext_reply, this, [this, tag](std::uint32_t st) {
         broadcast_event(tag, QStringLiteral("load_reply"), {{"status", hex(st)}});
     });
+    connect(s, &api::file_op_finished, this, [this, tag](const QString& op, quint32 st) {
+        broadcast_event(tag, QStringLiteral("file_op"), {{"op", op}, {"status", hex(st)}});
+    });
+    connect(s, &api::protocol_rejected, this, [this, tag](quint32 proto, const QString& name, quint8 st) {
+        broadcast_event(tag, QStringLiteral("protocol_rejected"), {{"proto", hex(proto)}, {"name", name}, {"status", st}});
+    });
     connect(s, &api::install_progress, this, [this, tag](int pct) {
         broadcast_event(tag, QStringLiteral("install_progress"), {{"percent", pct}});
     });

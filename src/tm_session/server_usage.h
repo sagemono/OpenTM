@@ -1,7 +1,9 @@
 #pragma once
 
 #include "session_factory.h"
+#include "target_record.h"
 
+#include <QList>
 #include <QStringList>
 
 namespace opentm::tm_ui {
@@ -12,6 +14,7 @@ struct server_usage {
 
     state       st = state::not_running;
     QStringList consoles;     // names of those with a connection, whoever opened it
+    QList<target_record> open;   // the same ones: id, name, address and type
     int         others = 0;   // programs apart from this one and the tray
 };
 

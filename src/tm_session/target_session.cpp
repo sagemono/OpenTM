@@ -116,7 +116,6 @@ void target_session::wire() {
     connect(&actions_,  &target_actions::log_message,             this, &session_api::log_message);
     connect(&conn_,     &tc::log_message,                         this, &session_api::log_message);
     connect(&conn_,     &tc::error_occurred,                      this, &session_api::error);
-    connect(&session_, &session_controller::session_ready,       this, &session_api::session_ready);
     connect(&session_, &session_controller::boot_mode_changed,   this, &session_api::boot_mode_changed);
     connect(&session_, &session_controller::session_ready,       &actions_, [this] {
         if (!session_.control_only()) actions_.request_current_boot_param();
@@ -126,6 +125,8 @@ void target_session::wire() {
         pending_verbs_.clear();
         for (auto& v : queued) v();
     });
+    // after our own query: a DEX confirms a reset, but does not do it if another command follows at once
+    connect(&session_, &session_controller::session_ready,       this, &session_api::session_ready);
     connect(&disp_, &frame_dispatcher::power_reply, this, [this](quint16 cmd, quint32 result) {
         emit log_message(QStringLiteral("    << power reply cmd=0x%1 result=0x%2").arg(cmd, 4, 16, QChar('0')).arg(result, 8, 16, QChar('0')));
         QTimer::singleShot(0, this, &target_session::end_control_only_session);

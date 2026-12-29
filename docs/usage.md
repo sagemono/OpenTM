@@ -38,7 +38,7 @@ The Console of the target manager and the TTY pane of the debugger are the same:
 
 ## One console, one owner
 
-The console tracks protocol registration per TCP connection, and it will not give `DBGP` or `DFMP` to a second connection while a first one holds a session. While the GUI is connected, the CLI cannot have that console, and vice versa.
+The console tracks protocol registration per TCP connection, and it will not give `DBGP` or `DFMP` to a second connection while a first one holds a session. While one program is connected directly, no other can have that console.
 
 OpenTM says so plainly rather than hanging, the console's refusal is otherwise silent, and every later request just comes back `NOPROTO`.
 
@@ -57,18 +57,33 @@ A crashed client is harmless: the socket closes and the console frees everything
 
 On macOS `opentm_cli`, like `opentm_server` and `opentm_dbg`, is inside the app, in `/Applications/OpenTM.app/Contents/MacOS/`.
 
-`opentm_cli` opens its own connection, does what it is asked, and exits. It needs no server and leaves nothing running, which suits a build step or a CI job.
+`opentm_cli` does what it is asked, and exits. It says at the start which of the two ways it takes:
+
+- If the session server of the tray runs, because `opentm_app` or `opentm_dbg` is open or was left in the background, it goes through that one. The console stays connected there when it exits, also if it was not connected before.
+- Otherwise it opens its own connection and closes it at the end. It starts no server and leaves nothing running, which suits a build step or a CI job. No other program can have the console meanwhile.
+
+`--target` is the name of a target stored in the target manager, or an address with an optional port, as for `opentm_dbg`. For an address, port and type come from the stored target if there is one, or from the session server if it has that console open; otherwise port 1000 means a DEX, and anything else a DECR on port 8530. `--port` and `--type` say it explicitly. `--host` is the old name of `--target` and will go away.
+
+A program given to `--load` is served from its own folder, unless `--serve` names one.
 
 A post-build step that runs the thing you just compiled and reports whether it passed:
 
 ```sh
-opentm_cli --host 192.0.2.10 --serve build \
+opentm_cli --target 192.0.2.10 --serve build \
            --reset --load build/game.self \
            --pass-on "RESULT: OK" --fail-on "ASSERT|FATAL" \
            --tty-out run.log
 ```
 
 Nothing is copied to the console. `--serve` exposes a host directory as `/app_home/`, and a host-side path given to `--load` is rewritten to `/app_home/<name>`, so the console pulls the executable at load time and every run uses the current build.
+
+To use a program on the console like one on this computer, `--stdio` writes what it prints to stdout and stderr, and stays until it has ended:
+
+```sh
+opentm_cli --target PS3Dev --serve build --load build/game.self --stdio psl1ght --quiet > out.txt 2> err.txt
+```
+
+`psl1ght` or `sdk` says what the program is built with, because a PSL1GHT program uses the stream for its stdout that the SDK has for stderr. The messages of `opentm_cli` go to stderr, with `--quiet` only errors. Without `--load` it shows what is printed until Ctrl+C. The exit code is that of `opentm_cli`; the console does not report the one of the program.
 
 `--reset` combined with `--load` reboots first and holds the load until the debug agent is back, rather than firing it at a console on its way down.
 

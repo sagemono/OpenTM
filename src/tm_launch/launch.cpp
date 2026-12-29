@@ -100,6 +100,11 @@ quint16 ensure_server(QString* err) {
     return port;
 }
 
+quint16 running_server() {
+    const auto status = QJsonDocument::fromJson(single_instance::request(QLatin1String(supervisor_socket), verb("status"))).object();
+    return status.value("server_running").toBool() ? static_cast<quint16>(status.value("port").toInt()) : 0;
+}
+
 bool wait_until_listening(quint16 port, int wait_ms) {
     QDeadlineTimer deadline(wait_ms);
     do {

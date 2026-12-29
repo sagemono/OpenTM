@@ -2,6 +2,7 @@
 
 #include "rpc_client.h"
 
+#include <tm_core/target_type.h>
 #include <tm_core/tcp_connection.h>
 
 #include <QEventLoop>
@@ -36,6 +37,15 @@ server_usage ask_server_usage(const session_backend& b, int own_clients, int tim
             // on the way up counts too, as a console that restarts is
             if (st == state::disconnected || st == state::error_state) continue;
             u.consoles << o.value(QStringLiteral("name")).toString(o.value(QStringLiteral("host")).toString());
+            const auto type = opentm::tm_core::target_type_from_string(o.value(QStringLiteral("type")).toString().toStdString());
+            if (!type) continue;
+            target_record r;
+            r.id   = o.value(QStringLiteral("target")).toString();
+            r.name = o.value(QStringLiteral("name")).toString();
+            r.host = o.value(QStringLiteral("host")).toString();
+            r.port = static_cast<quint16>(o.value(QStringLiteral("port")).toInt());
+            r.type = *type;
+            u.open << r;
         }
         if (called && have_status) u.st = server_usage::state::known;
         loop.quit();

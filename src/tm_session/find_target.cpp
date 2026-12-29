@@ -44,10 +44,10 @@ target_choice find_target(const QList<target_record>& stored, const target_query
         if (fitting.isEmpty()) {
             return {std::nullopt, QObject::tr("the target '%1' has another port or type than the command line:\n%2").arg(text, describe_targets(named))};
         }
-        if (fitting.size() == 1) return {fitting.front(), {}};
+        if (fitting.size() == 1) return {fitting.front(), {}, true};
         QList<target_record> exact;
         for (const auto& r : fitting) if (r.name == text) exact << r;
-        return exact.size() == 1 ? target_choice{exact.front(), {}} : several(fitting);
+        return exact.size() == 1 ? target_choice{exact.front(), {}, true} : several(fitting);
     }
 
     const auto unknown = [&] {
@@ -62,7 +62,7 @@ target_choice find_target(const QList<target_record>& stored, const target_query
     if (!at.isEmpty()) {
         // the same console stored twice is not a choice to make
         const bool same = std::all_of(at.cbegin(), at.cend(), [&](const target_record& r) { return r.port == at.front().port && r.type == at.front().type; });
-        return same ? target_choice{at.front(), {}} : several(at);
+        return same ? target_choice{at.front(), {}, true} : several(at);
     }
 
     const bool only_a_word = port == 0 && !query.type && !address->host.contains(QLatin1Char('.')) && QHostAddress(address->host).isNull();
@@ -76,7 +76,20 @@ target_choice find_target(const QList<target_record>& stored, const target_query
     r.port = port != 0 ? port : opentm::tm_core::default_deci3_port(r.type);
     r.name = format_target_address(r.host, r.port);
     r.id   = r.name;
-    return {r, {}};
+    return {r, {}, false, port == 0, !query.type};
+}
+
+std::optional<target_record> find_open_target(const QList<target_record>& open, const target_choice& wanted, const std::function<bool(const QString& a, const QString& b)>& same_host) {
+    if (!wanted.target) return std::nullopt;
+    std::optional<target_record> found;
+    for (const auto& r : open) {
+        if (!wanted.port_guessed && r.port != wanted.target->port) continue;
+        if (!wanted.type_guessed && r.type != wanted.target->type) continue;
+        if (r.host.compare(wanted.target->host, Qt::CaseInsensitive) != 0 && !same_host(r.host, wanted.target->host)) continue;
+        if (found) return std::nullopt;
+        found = r;
+    }
+    return found;
 }
 
 } // namespace opentm::tm_ui

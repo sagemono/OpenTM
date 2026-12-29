@@ -34,6 +34,7 @@ add_library(tm_session STATIC
     stored_targets.cpp
     stored_targets.h
     target_address.h
+    console_path.h
     server_version.h
     load_options.h
     load_reply.h
