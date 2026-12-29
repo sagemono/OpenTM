@@ -118,6 +118,9 @@ int main(int argc, char* argv[]) {
             backend.k    = opentm::tm_ui::session_backend::kind::remote_tcp;
             backend.host = QStringLiteral("127.0.0.1");
             backend.port = port;
+            backend.start_server = [](QString* why) -> quint16 {
+                return opentm::tm_launch::ensure_supervisor(why) ? opentm::tm_launch::ensure_server(why) : quint16{0};
+            };
         } else {
             backend.fallback_reason =
                 QStringLiteral("no session server (%1); holding the session here, which the console will refuse if the target manager has it").arg(err);

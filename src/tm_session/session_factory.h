@@ -4,6 +4,8 @@
 
 #include <QString>
 
+#include <functional>
+
 namespace opentm::tm_ui {
 
 struct session_backend {
@@ -15,6 +17,9 @@ struct session_backend {
     QString local_name;
 
     QString fallback_reason;
+
+    // set when the tray runs the server: starts both again if they are gone, and returns the port
+    std::function<quint16(QString* err)> start_server;
 };
 
 session_api* make_session(const session_backend& b, QObject* parent, QString* err);

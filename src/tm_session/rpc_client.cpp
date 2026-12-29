@@ -13,7 +13,8 @@ bool rpc_client::connect_tcp(const QString& host, quint16 port, int timeout_ms) 
     disconnect_from_server();
     auto* s = new QTcpSocket(this);
     s->connectToHost(host, port);
-    if (!s->waitForConnected(timeout_ms)) {
+    // macOS says connected first when nobody listens there, but then there is no peer
+    if (!s->waitForConnected(timeout_ms) || s->peerPort() == 0) {
         emit protocol_error(QStringLiteral("connect to %1:%2 failed: %3") .arg(host).arg(port).arg(s->errorString()));
         s->deleteLater();
         return false;

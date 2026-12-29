@@ -11,9 +11,10 @@ class QLocalSocket;
 class QMenu;
 class QProcess;
 class QSystemTrayIcon;
-class QTcpSocket;
 
 namespace opentm::tm_tray {
+
+class owner_link;
 
 class tray_supervisor : public QObject {
     Q_OBJECT
@@ -31,13 +32,12 @@ private:
     void update_menu_state();
 
     bool start_server(QString* err);
-    void claim_server_ownership();
     void stop_server();
     bool server_running() const;
 
     void open_gui();
     void show_about();
-    void quit();
+    void quit(bool gui_is_closing = false);
 
     QJsonObject server_call(const QString& method, const QJsonObject& params = {}, int timeout_ms = 800);
     void rebuild_targets_menu();
@@ -48,7 +48,7 @@ private:
     opentm::tm_launch::single_instance control_;
     QSystemTrayIcon* tray_     = nullptr;
     QProcess*        server_   = nullptr;
-    QTcpSocket*      owner_link_ = nullptr;
+    owner_link*      owner_link_ = nullptr;
     QAction*         start_action_ = nullptr;
     QAction*         stop_action_  = nullptr;
     QMenu*           targets_menu_ = nullptr;

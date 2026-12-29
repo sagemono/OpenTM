@@ -25,6 +25,8 @@ add_library(tm_session STATIC
     target_session.h
     session_factory.cpp
     session_factory.h
+    server_usage.cpp
+    server_usage.h
     target_record.h
     target_address.h
     server_version.h

@@ -6,10 +6,12 @@
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTcpSocket>
 #include <QThread>
 
 namespace opentm::tm_launch {
@@ -88,7 +90,26 @@ quint16 ensure_server(QString* err) {
         }
         return 0;
     }
-    return static_cast<quint16>(obj.value("port").toInt());
+    // the supervisor answers when the process runs, which can be before it listens
+    constexpr int wait_ms = 5000;
+    const auto port = static_cast<quint16>(obj.value("port").toInt());
+    if (!wait_until_listening(port, wait_ms)) {
+        if (err) *err = QStringLiteral("the session server does not listen on port %1 after %2ms").arg(port).arg(wait_ms);
+        return 0;
+    }
+    return port;
+}
+
+bool wait_until_listening(quint16 port, int wait_ms) {
+    QDeadlineTimer deadline(wait_ms);
+    do {
+        QTcpSocket s;
+        s.connectToHost(QHostAddress::LocalHost, port);
+        // macOS says connected first when nobody listens there, but then there is no peer
+        if (s.waitForConnected(500) && s.peerPort() != 0) return true;
+        QThread::msleep(50);
+    } while (!deadline.hasExpired());
+    return false;
 }
 
 quint16 restart_server(QString* err) {
@@ -99,6 +120,11 @@ quint16 restart_server(QString* err) {
         return 0;
     }
     return ensure_server(err);
+}
+
+bool quit_supervisor() {
+    const QJsonObject request{{"method", "quit"}, {"gui_is_closing", true}};
+    return !single_instance::request(QLatin1String(supervisor_socket), QJsonDocument(request).toJson(QJsonDocument::Compact), 1500).isEmpty();
 }
 
 } // namespace opentm::tm_launch

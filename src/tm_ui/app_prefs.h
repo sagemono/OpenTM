@@ -1,5 +1,7 @@
 #pragma once
 
+#include <tm_session/server_usage.h>
+
 #include <QString>
 
 namespace opentm::tm_ui {
@@ -17,6 +19,9 @@ void    set_last_save_dir(const QString& dir);
 
 bool use_tray_supervisor();
 void set_use_tray_supervisor(bool on);
+// what closing the window does while a console is connected
+close_preference on_close();
+void set_on_close(close_preference p);
 bool auto_reconnect_enabled();
 void set_auto_reconnect_enabled(bool on);
 bool auto_arp_enabled();

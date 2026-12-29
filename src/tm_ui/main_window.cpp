@@ -1,5 +1,7 @@
 #include "main_window.h"
 #include <tm_session/reset_choice.h>
+#include <tm_session/remote_session.h>
+#include <tm_session/server_usage.h>
 #include <tm_session/frame_dispatcher.h>
 #include <tm_session/file_explorer_controller.h>
 #include <tm_session/host_file_server.h>
@@ -32,6 +34,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QThread>
@@ -108,7 +111,74 @@ main_window::~main_window() {
     qDeleteAll(slots_);
 }
 
+void main_window::close_without_asking() {
+    close_at_once_ = true;
+    if (close_question_) {
+        close_question_->reject();   // the close that asked goes on
+    } else if (!closing_) {
+        close();
+    }
+}
+
+// true to close. Sets ends_background_ when nothing has to outlive the window.
+bool main_window::may_close() {
+    ends_background_ = false;
+    // logging out ends the server anyway, and must not wait for an answer
+    if (close_at_once_ || !backend_.start_server || qApp->isSavingSession()) return true;
+
+    int own = 0;
+    for (const auto* slot : std::as_const(slots_)) {
+        if (const auto* remote = qobject_cast<const remote_session*>(slot->session); remote && remote->is_attached()) ++own;
+    }
+    const auto usage = ask_server_usage(backend_, own);
+    if (close_at_once_) return true;
+
+    switch (decide_on_close(usage, on_close())) {
+    case close_decision::leave_running:
+        return true;
+    case close_decision::end_all:
+        ends_background_ = true;
+        return true;
+    case close_decision::ask:
+        break;
+    }
+
+    QMessageBox box(QMessageBox::Question, tr("Close OpenTM"),
+                    usage.consoles.size() == 1 ? tr("%1 is still connected. Keep the connection in the background?").arg(usage.consoles.front())
+                                               : tr("%1 are still connected. Keep the connections in the background?").arg(usage.consoles.join(QStringLiteral(", "))),
+                    QMessageBox::Cancel, this);
+    auto info = tr("If you keep it, OpenTM stays in the tray, and no other tool can connect to the console.");
+    if (usage.others > 0) info += QStringLiteral("\n\n") + tr("Other programs, such as the debugger, use OpenTM right now. Disconnecting cuts them off.");
+    box.setInformativeText(info);
+    auto* keep = box.addButton(tr("Keep Connected"), QMessageBox::AcceptRole);
+    auto* drop = box.addButton(tr("Disconnect and Exit"), QMessageBox::DestructiveRole);
+    box.setDefaultButton(keep);
+    auto* remember = new QCheckBox(tr("Don't ask again (can be changed in Preferences)"), &box);
+    box.setCheckBox(remember);
+    close_question_ = &box;
+    box.exec();
+    close_question_ = nullptr;
+    if (close_at_once_) return true;
+
+    const bool dropped = box.clickedButton() == drop;
+    if (!dropped && box.clickedButton() != keep) return false;
+    if (remember->isChecked()) set_on_close(dropped ? close_preference::disconnect : close_preference::keep);
+    ends_background_ = dropped;
+    return true;
+}
+
 void main_window::closeEvent(QCloseEvent* event) {
+    if (closing_) {   // asked again while the question is open
+        event->ignore();
+        return;
+    }
+    closing_ = true;
+    const bool close_now = may_close();
+    closing_ = false;
+    if (!close_now) {
+        event->ignore();
+        return;
+    }
     QSettings s;
     s.setValue("mw_geometry", saveGeometry());
     s.setValue("mw_state", saveState());

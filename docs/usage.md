@@ -16,7 +16,7 @@ opentm_tray ──┬── opentm_server     sessions, outlive the window
               └── opentm_app        the window
 ```
 
-Closing the window leaves the consoles connected; reopening from the tray picks the sessions back up. A second `opentm_app` raises the existing window instead of adding another. Quitting from the tray shuts the whole set down, and killing the tray outright still takes the server with it (`--exit-with-owner`), so nothing is left holding a console.
+If a console is still connected when you close the window, it asks whether to keep the connection in the background or to disconnect and exit; Preferences can fix the answer. A kept connection stays with the tray, and reopening the window from there picks the session back up. With no console connected, the tray and the server end with the window, unless another program such as the debugger is using them. A second `opentm_app` raises the existing window instead of adding another. Quitting from the tray shuts the whole set down, and killing the tray outright still takes the server with it (`--exit-with-owner`), so nothing is left holding a console.
 
 `opentm_app --standalone` skips all of that and owns its sessions in one process; they end when the window closes. The same switch lives in Preferences, for people who would rather nothing ran in the background.
 

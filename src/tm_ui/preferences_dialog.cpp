@@ -3,10 +3,12 @@
 #include "app_prefs.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFontComboBox>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -48,11 +50,26 @@ QWidget* preferences_dialog::build_general() {
     tray_note->setWordWrap(true);
     tray_note->setEnabled(false);
 
+    on_close_ = new QComboBox(page);
+    on_close_->addItem(tr("Ask"), static_cast<int>(close_preference::ask));
+    on_close_->addItem(tr("Keep them connected"), static_cast<int>(close_preference::keep));
+    on_close_->addItem(tr("Disconnect and exit"), static_cast<int>(close_preference::disconnect));
+    on_close_->setCurrentIndex(on_close_->findData(static_cast<int>(on_close())));
+    on_close_->setEnabled(use_tray_->isChecked());
+    connect(use_tray_, &QCheckBox::toggled, on_close_, &QWidget::setEnabled);
+    auto* on_close_label = new QLabel(tr("If targets are connected when the window closes:"), page);
+    on_close_label->setBuddy(on_close_);
+    auto* on_close_row = new QHBoxLayout;
+    on_close_row->addWidget(on_close_label);
+    on_close_row->addWidget(on_close_);
+    on_close_row->addStretch(1);
+
     auto_reconnect_ = new QCheckBox(tr("Reconnect automatically after an unexpected drop"), page);
     auto_reconnect_->setChecked(auto_reconnect_enabled());
 
     session_layout->addWidget(use_tray_);
     session_layout->addWidget(tray_note);
+    session_layout->addLayout(on_close_row);
     session_layout->addSpacing(6);
     session_layout->addWidget(auto_reconnect_);
     outer->addWidget(session_box);
@@ -117,6 +134,7 @@ void preferences_dialog::update_preview() {
 
 void preferences_dialog::restore_defaults() {
     use_tray_->setChecked(true);
+    on_close_->setCurrentIndex(on_close_->findData(static_cast<int>(close_preference::ask)));
     auto_reconnect_->setChecked(true);
     auto_arp_->setChecked(true);
     binary_units_->setChecked(true);
@@ -126,6 +144,7 @@ void preferences_dialog::restore_defaults() {
 
 void preferences_dialog::commit() {
     set_use_tray_supervisor(use_tray_->isChecked());
+    set_on_close(static_cast<close_preference>(on_close_->currentData().toInt()));
     set_auto_reconnect_enabled(auto_reconnect_->isChecked());
     set_auto_arp_enabled(auto_arp_->isChecked());
     set_size_units_binary(binary_units_->isChecked());

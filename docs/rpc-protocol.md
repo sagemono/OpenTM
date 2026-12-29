@@ -204,7 +204,7 @@ Pass the returned `cursor` as the next `since`. Clients that prefer push can ign
 
 ## Who starts the server?
 
-Normally `opentm_tray` does, and owns it: it starts the server with `--allow-mutating --exit-with-owner`, then calls `server.own` so being killed outright still takes the server down rather than leaving it holding consoles. Its control channel is a separate local socket (`opentm-supervisor-<user>`) taking one line of JSON per connection - `status`, `ensure_server`, `stop_server`, `open_gui`, `quit`.
+Normally `opentm_tray` does, and owns it: it starts the server with `--allow-mutating --exit-with-owner`, then calls `server.own`, repeating it until the server answers, so being killed outright still takes the server down rather than leaving it holding consoles. Its control channel is a separate local socket (`opentm-supervisor-<user>`) taking one line of JSON per connection - `status`, `ensure_server`, `stop_server`, `open_gui`, `quit`.
 
 `opentm_app --server 127.0.0.1:4300` (or `--server-local <name>`) points the window at a server you started yourself instead. `opentm_app --standalone` runs with no server at all, owning its sessions in-process.
 

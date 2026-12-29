@@ -13,6 +13,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPersistentModelIndex>
+#include <QPointer>
 #include <QVector>
 
 #include <cstdint>
@@ -21,6 +22,7 @@ class QAction;
 class QActionGroup;
 class QDockWidget;
 class QLabel;
+class QMessageBox;
 class QMenu;
 class QProgressDialog;
 class QStackedWidget;
@@ -50,6 +52,9 @@ class main_window : public QMainWindow {
 public:
     explicit main_window(const session_backend& backend = {}, QWidget* parent = nullptr);
     ~main_window() override;
+
+    void close_without_asking();   // the tray is quitting, and takes the server with it
+    bool ends_background() const { return ends_background_; }
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -117,7 +122,13 @@ private:
     file_explorer_panel*   active_files() const;
     kernel_explorer_panel* active_kernel() const;
 
+    bool may_close();
+
     session_backend                  backend_;
+    QPointer<QMessageBox>            close_question_;
+    bool                             close_at_once_   = false;
+    bool                             closing_         = false;
+    bool                             ends_background_ = false;
     QHash<QString, target_slot*>     slots_;
     target_slot*                     active_ = nullptr;
     QList<QMetaObject::Connection>   active_conns_;

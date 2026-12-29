@@ -62,6 +62,9 @@ int main(int argc, char* argv[]) {
             backend.k    = opentm::tm_ui::session_backend::kind::remote_tcp;
             backend.host = QStringLiteral("127.0.0.1");
             backend.port = port;
+            backend.start_server = [](QString* why) -> quint16 {
+                return opentm::tm_launch::ensure_supervisor(why) ? opentm::tm_launch::ensure_server(why) : quint16{0};
+            };
         } else {
             backend.fallback_reason = err;
             out << "note: " << err << Qt::endl;
@@ -79,12 +82,14 @@ int main(int argc, char* argv[]) {
         } else if (line == "quit") {
             peer->write("ok\n");
             peer->flush();
-            w.close();
+            w.close_without_asking();
             return;
         }
         peer->write("ok\n");
     });
 
     w.show();
-    return app.exec();
+    const int code = app.exec();
+    if (w.ends_background()) opentm::tm_launch::quit_supervisor();
+    return code;
 }

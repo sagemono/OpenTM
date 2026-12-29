@@ -45,6 +45,13 @@ void set_flag(const char* key, bool on) { QSettings().setValue(QLatin1String(key
 
 bool use_tray_supervisor()             { return flag("ui/use_tray_supervisor", true); }
 void set_use_tray_supervisor(bool on)  { set_flag("ui/use_tray_supervisor", on); }
+close_preference on_close() {
+    const auto v = QSettings().value(QLatin1String("ui/on_close")).toString();
+    return v == QLatin1String("keep") ? close_preference::keep : v == QLatin1String("disconnect") ? close_preference::disconnect : close_preference::ask;
+}
+void set_on_close(close_preference p) {
+    QSettings().setValue(QLatin1String("ui/on_close"), QLatin1String(p == close_preference::keep ? "keep" : p == close_preference::disconnect ? "disconnect" : "ask"));
+}
 bool auto_reconnect_enabled()          { return flag("ui/auto_reconnect", true); }
 void set_auto_reconnect_enabled(bool on) { set_flag("ui/auto_reconnect", on); }
 bool auto_arp_enabled()                { return flag("ui/auto_arp", true); }

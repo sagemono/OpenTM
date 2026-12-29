@@ -1,5 +1,7 @@
 #include "tray_supervisor.h"
 
+#include "owner_link.h"
+
 #include <tm_ui/icons.h>
 
 #include <tm_launch/launch.h>
@@ -24,7 +26,7 @@ namespace opentm::tm_tray {
 
 using opentm::tm_launch::single_instance;
 
-tray_supervisor::tray_supervisor(QObject* parent) : QObject(parent) {}
+tray_supervisor::tray_supervisor(QObject* parent) : QObject(parent), owner_link_(new owner_link(this)) {}
 
 tray_supervisor::~tray_supervisor() {
     stop_server();
@@ -78,7 +80,7 @@ void tray_supervisor::build_tray() {
     connect(stop_action_, &QAction::triggered, this, &tray_supervisor::stop_server);
 
     menu->addSeparator();
-    connect(menu->addAction(tr("Exit")), &QAction::triggered, this, &tray_supervisor::quit);
+    connect(menu->addAction(tr("Exit")), &QAction::triggered, this, [this] { quit(); });
 
     tray_->setContextMenu(menu);
     connect(tray_, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
@@ -115,6 +117,7 @@ bool tray_supervisor::start_server(QString* err) {
     server_ = new QProcess(this);
     server_->setProcessChannelMode(QProcess::ForwardedChannels);
     connect(server_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
+        owner_link_->release();
         update_menu_state();
         if (code != 0 && tray_) {
             tray_->showMessage(tr("OpenTM"), tr("The session server exited (code %1). ""Console sessions are gone.").arg(code), QSystemTrayIcon::Warning);
@@ -130,30 +133,13 @@ bool tray_supervisor::start_server(QString* err) {
         update_menu_state();
         return false;
     }
-    claim_server_ownership();
+    owner_link_->claim(port_);
     update_menu_state();
     return true;
 }
 
-void tray_supervisor::claim_server_ownership() {
-    delete owner_link_;
-    owner_link_ = new QTcpSocket(this);
-    connect(owner_link_, &QTcpSocket::connected, this, [this] {
-        owner_link_->write(
-            QJsonDocument(QJsonObject{{"id", 1}, {"method", "server.own"}})
-                .toJson(QJsonDocument::Compact));
-        owner_link_->write("\n");
-    });
-    owner_link_->connectToHost(QHostAddress::LocalHost, port_);
-}
-
 void tray_supervisor::stop_server() {
-    if (owner_link_) {
-        owner_link_->disconnect(this);
-        owner_link_->abort();
-        owner_link_->deleteLater();
-        owner_link_ = nullptr;
-    }
+    owner_link_->release();
     if (!server_running()) return;
     server_->terminate();
     if (!server_->waitForFinished(4000)) server_->kill();
@@ -269,8 +255,8 @@ void tray_supervisor::show_about() {
     dlg.exec();
 }
 
-void tray_supervisor::quit() {
-    single_instance::request(QLatin1String(opentm::tm_launch::gui_socket), "quit", 3000);
+void tray_supervisor::quit(bool gui_is_closing) {
+    if (!gui_is_closing) single_instance::request(QLatin1String(opentm::tm_launch::gui_socket), "quit", 3000);
     stop_server();
     if (tray_) tray_->hide();
     QCoreApplication::quit();
@@ -282,8 +268,8 @@ void tray_supervisor::reply(QLocalSocket* peer, const QJsonObject& obj) {
 }
 
 void tray_supervisor::on_request(const QByteArray& line, QLocalSocket* peer) {
-    const auto method =
-        QJsonDocument::fromJson(line).object().value("method").toString();
+    const auto request = QJsonDocument::fromJson(line).object();
+    const auto method  = request.value("method").toString();
 
     if (method == QLatin1String("status")) {
         reply(peer, {{"ok", true}, {"server_running", server_running()}, {"port", port_}});
@@ -303,7 +289,7 @@ void tray_supervisor::on_request(const QByteArray& line, QLocalSocket* peer) {
     } else if (method == QLatin1String("quit")) {
         reply(peer, {{"ok", true}});
         peer->flush();
-        quit();
+        quit(request.value("gui_is_closing").toBool());
     } else {
         reply(peer, {{"ok", false}, {"error", QStringLiteral("unknown method '%1'").arg(method)}});
     }

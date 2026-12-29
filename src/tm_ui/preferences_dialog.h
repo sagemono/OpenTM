@@ -3,6 +3,7 @@
 #include <QDialog>
 
 class QCheckBox;
+class QComboBox;
 class QFontComboBox;
 class QPlainTextEdit;
 class QSpinBox;
@@ -25,6 +26,7 @@ private:
     void commit();
 
     QCheckBox*      use_tray_       = nullptr;
+    QComboBox*      on_close_       = nullptr;
     QCheckBox*      auto_reconnect_ = nullptr;
     QCheckBox*      auto_arp_       = nullptr;
     QCheckBox*      binary_units_   = nullptr;

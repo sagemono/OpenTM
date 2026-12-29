@@ -30,6 +30,9 @@ add_executable(tm_core_tests
     ${CMAKE_SOURCE_DIR}/src/tm_server/rpc_server.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_server/rpc_server.h
     test_rpc_server.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_tray/owner_link.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_tray/owner_link.h
+    test_exit_behaviour.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/target_properties_xml.cpp
     test_target_properties_xml.cpp
 )
@@ -39,6 +42,7 @@ set_target_properties(tm_core_tests PROPERTIES AUTOMOC ON)
 target_link_libraries(tm_core_tests PRIVATE
     tm_core
     tm_session
+    tm_launch
     Qt6::Core
     Qt6::Network
     Qt6::Gui

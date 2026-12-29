@@ -2,6 +2,8 @@ qt_add_executable(opentm_tray
     main.cpp
     tray_supervisor.cpp
     tray_supervisor.h
+    owner_link.cpp
+    owner_link.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/about_dialog.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/app_style.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.cpp

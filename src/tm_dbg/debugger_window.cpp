@@ -420,6 +420,14 @@ void debugger_window::attach() {
 
     QString err;
     session_ = make_session(backend_, this, &err);
+    if (!session_ && backend_.start_server) {
+        // the target manager ended it while nothing was attached
+        append_log(tr("-- starting the session server again"));
+        if (const auto port = backend_.start_server(&err)) {
+            backend_.port = port;
+            session_ = make_session(backend_, this, &err);
+        }
+    }
     if (!session_) {
         append_log(tr("!! %1").arg(err));
         set_state(tr("no session"));
