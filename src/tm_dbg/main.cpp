@@ -130,5 +130,8 @@ int main(int argc, char* argv[]) {
 
     opentm::tm_ui::debugger_window w(backend, record);
     w.show();
-    return app.exec();
+    const int code = app.exec();
+    // the window of the target manager would lose them under its feet
+    if (w.ends_background() && !opentm::tm_launch::gui_running()) opentm::tm_launch::quit_supervisor();
+    return code;
 }

@@ -17,5 +17,6 @@ quint16 restart_server(QString* err);
 
 // ends the tray and the server; for the window, which is closing already
 bool quit_supervisor();
+bool gui_running();   // whether the window of the target manager is open
 
 } // namespace opentm::tm_launch

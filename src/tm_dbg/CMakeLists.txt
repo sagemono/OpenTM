@@ -6,12 +6,16 @@ qt_add_executable(opentm_dbg
     debugger_panel.h
     source_panel.cpp
     source_panel.h
+    target_address_dialog.cpp
+    target_address_dialog.h
     ../tm_ui/load_executable_dialog.cpp
     ../tm_ui/load_executable_dialog.h
     ../tm_ui/find_dialog.cpp
     ../tm_ui/find_dialog.h
     ../tm_ui/app_prefs.cpp
     ../tm_ui/app_prefs.h
+    ../tm_ui/close_question.cpp
+    ../tm_ui/close_question.h
     ../tm_ui/save_text.cpp
     ../tm_ui/save_text.h
     ../tm_ui/panels/console_panel.cpp

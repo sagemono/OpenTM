@@ -35,6 +35,7 @@ add_executable(tm_core_tests
     test_exit_behaviour.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/target_properties_xml.cpp
     test_target_properties_xml.cpp
+    test_stored_targets.cpp
 )
 
 set_target_properties(tm_core_tests PROPERTIES AUTOMOC ON)
@@ -69,12 +70,16 @@ add_executable(tm_dbg_tests
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/debugger_panel.h
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/source_panel.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_dbg/source_panel.h
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/target_address_dialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/target_address_dialog.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/load_executable_dialog.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/find_dialog.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/find_dialog.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/app_prefs.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/app_prefs.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/close_question.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/close_question.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/panels/console_panel.cpp

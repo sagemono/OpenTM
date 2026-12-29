@@ -12,6 +12,7 @@
 #include "about_dialog.h"
 #include "file_properties_dialog.h"
 #include "app_prefs.h"
+#include "close_question.h"
 #include "app_style.h"
 #include "preferences_dialog.h"
 #include "panels/cp_panel.h"
@@ -143,28 +144,13 @@ bool main_window::may_close() {
         break;
     }
 
-    QMessageBox box(QMessageBox::Question, tr("Close OpenTM"),
-                    usage.consoles.size() == 1 ? tr("%1 is still connected. Keep the connection in the background?").arg(usage.consoles.front())
-                                               : tr("%1 are still connected. Keep the connections in the background?").arg(usage.consoles.join(QStringLiteral(", "))),
-                    QMessageBox::Cancel, this);
-    auto info = tr("If you keep it, OpenTM stays in the tray, and no other tool can connect to the console.");
-    if (usage.others > 0) info += QStringLiteral("\n\n") + tr("Other programs, such as the debugger, use OpenTM right now. Disconnecting cuts them off.");
-    box.setInformativeText(info);
-    auto* keep = box.addButton(tr("Keep Connected"), QMessageBox::AcceptRole);
-    auto* drop = box.addButton(tr("Disconnect and Exit"), QMessageBox::DestructiveRole);
-    box.setDefaultButton(keep);
-    auto* remember = new QCheckBox(tr("Don't ask again (can be changed in Preferences)"), &box);
-    box.setCheckBox(remember);
+    close_question box(usage, tr("OpenTM"), tr("Preferences"), this);
     close_question_ = &box;
-    box.exec();
+    const auto answer = box.ask();
     close_question_ = nullptr;
     if (close_at_once_) return true;
-
-    const bool dropped = box.clickedButton() == drop;
-    if (!dropped && box.clickedButton() != keep) return false;
-    if (remember->isChecked()) set_on_close(dropped ? close_preference::disconnect : close_preference::keep);
-    ends_background_ = dropped;
-    return true;
+    ends_background_ = answer == close_question::answer::disconnect;
+    return answer != close_question::answer::stay;
 }
 
 void main_window::closeEvent(QCloseEvent* event) {

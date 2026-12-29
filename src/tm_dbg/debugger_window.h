@@ -6,17 +6,19 @@
 #include <tm_session/target_record.h>
 
 #include <QHash>
+#include <QList>
 #include <QMainWindow>
 #include <QString>
 #include <QStringList>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 
-class QComboBox;
+class QActionGroup;
 class QLabel;
-class QLineEdit;
 class QDockWidget;
+class QMenu;
 class QPlainTextEdit;
 class QToolBar;
 class QToolButton;
@@ -38,8 +40,8 @@ public:
     void reset_console();
     // resume the process rather than leaving it stopped behind 
     void closeEvent(QCloseEvent* e) override;
-    // ask the session server which consoles it already has open
-    void discover_targets();
+    // after closing: neither the tray nor the server is needed any more
+    bool ends_background() const { return ends_background_; }
 
 private:
     struct program_to_load {
@@ -50,6 +52,7 @@ private:
         load_options options;
     };
     enum class detach_step { none, asking, releasing, disconnecting };
+    enum class link_state { none, connecting, up, down };
 
     void build_ui();
     void build_panes();
@@ -57,12 +60,20 @@ private:
     void restore_layout();
     void reset_layout();
     static QStringList pane_order();
-    std::optional<target_record> selected_target() const;   // nullopt if the address makes no sense
-    void select_type(opentm::tm_core::target_type type);
-    void follow_target_choice(int row);
+    void choose_first_target();
+    void attach_at_start(bool named);
+    // which consoles the session server has open; done gets false if it did not answer
+    void ask_open_targets(std::function<void(bool ok)> done);
+    void open_session();
+    bool can_attach() const;   // apart from having a target
+    void select_target(const target_record& r);
+    void ask_for_address();
+    void fill_target_menu();
+    void show_target();
     void wire_session();
     void drop_session();
     void refresh_buttons();
+    bool may_close();
     void begin_detach(bool disconnect_console);
     void finish_release();
     void finish_detach();
@@ -77,13 +88,19 @@ private:
     void set_state(const QString& text);
 
     session_backend  backend_;
-    target_record    target_;
+    target_record    target_;      // the selected one, no host = none
+    QList<target_record> open_targets_;   // on the session server, as last heard
+    bool             asking_server_ = false;
+    link_state       link_         = link_state::none;
     session_api*     session_ = nullptr;
     bool             ready_        = false;
     bool             asked_for_processes_ = false;
     std::uint32_t    pid_          = 0;
     detach_step      detach_       = detach_step::none;
     bool             detach_disconnects_ = true;
+    bool             closing_         = false;   // asking whether to
+    bool             closes_when_detached_ = false;
+    bool             ends_background_ = false;
     std::optional<program_to_load> pending_load_;   // until the running process has ended
     bool             restarting_   = false;         // we have reset the console and it is not back yet
     int              restarts_     = 0;
@@ -94,8 +111,8 @@ private:
     debugger_panel*  panel_    = nullptr;
     QLabel*          state_    = nullptr;
     QLabel*          server_warning_ = nullptr;
-    QComboBox*       target_box_  = nullptr;
-    QComboBox*       type_box_    = nullptr;
+    QMenu*           target_menu_ = nullptr;
+    QActionGroup*    target_group_ = nullptr;
     QToolButton*     attach_btn_  = nullptr;
     QToolButton*     detach_btn_  = nullptr;
     QToolButton*     load_btn_    = nullptr;

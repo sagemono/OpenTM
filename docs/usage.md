@@ -22,6 +22,8 @@ If a console is still connected when you close the window, it asks whether to ke
 
 The GUI drives one session per target, so several consoles can be connected at once and the panels follow whichever is selected. Output from the others is buffered and replayed when you switch back.
 
+The debugger, `opentm_dbg`, goes through the same server. Tools > Select Target has the targets stored in the target manager and the consoles that are open on the server; "Other Address..." is for one that is neither. Choosing one only selects it, Attach connects. The window title shows it, and the next start has it selected again. `--target` attaches right away, and so does the only console that is open on the server. Targets are added and edited in the target manager only. The debugger also uses its console font. Closing the debugger asks about a connected console in the same way as the target manager, unless that or another program is using it as well.
+
 The Console of the target manager and the TTY pane of the debugger are the same: "All" has everything, "Program" what a program prints (PPU, PPU (STDERR) and SPU), and any other stream gets a tab as soon as something arrives on it. The stdout of a PSL1GHT program arrives as PPU (STDERR), its stderr as SPU.
 
 ## One console, one owner

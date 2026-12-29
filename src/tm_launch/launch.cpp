@@ -127,4 +127,9 @@ bool quit_supervisor() {
     return !single_instance::request(QLatin1String(supervisor_socket), QJsonDocument(request).toJson(QJsonDocument::Compact), 1500).isEmpty();
 }
 
+bool gui_running() {
+    // it says ok to anything
+    return !single_instance::request(QLatin1String(gui_socket), "status", 500).isEmpty();
+}
+
 } // namespace opentm::tm_launch

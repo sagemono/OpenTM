@@ -263,8 +263,8 @@ void remote_session::set_target(const target_record& r) {
             emit log_message(QStringLiteral("    -- attached to session '%1'").arg(given));
             handle_ = given;
         }
-        refresh_status();
         if (connect_now) send_connect();
+        refresh_status();   // after it, or the state from before looks like a failed attempt
     });
 }
 
