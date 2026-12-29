@@ -1,5 +1,7 @@
 #include "target_panel.h"
 
+#include "../icons.h"
+
 #include <tm_core/arp_lookup.h>
 #include <tm_core/target_type.h>
 #include <tm_core/wol.h>
@@ -250,12 +252,12 @@ QString state_icon_name(opentm::tm_core::tcp_connection::state s) {
     using state = opentm::tm_core::tcp_connection::state;
     switch (s) {
     case state::tcp_connecting:
-    case state::awaiting_greeting: return QStringLiteral("clock_go");
-    case state::ready:             return QStringLiteral("server_connect");
-    case state::error_state:       return QStringLiteral("computer_delete");
+    case state::awaiting_greeting: return QStringLiteral("target-connecting");
+    case state::ready:             return QStringLiteral("target-connected");
+    case state::error_state:       return QStringLiteral("target-error");
     case state::disconnected:      break;
     }
-    return QStringLiteral("computer");
+    return QStringLiteral("target");
 }
 
 QList<QStandardItem*> spanned_row(QStandardItem* item) {
@@ -314,7 +316,7 @@ void target_panel::ensure_search_row() {
     }
     auto* item = new QStandardItem(tr("Search for Targets..."));
     item->setEditable(false);
-    item->setIcon(QIcon(QStringLiteral(":/icons/folder_explore.bmp")));
+    item->setIcon(app_icon(QStringLiteral("target-search")));
     item->setData(kind_search, kind_role);
     QFont f = item->font();
     f.setItalic(true);
@@ -358,7 +360,7 @@ void target_panel::set_state_icon_for(const QPersistentModelIndex& idx, opentm::
     if (!idx.isValid()) return;
     auto* it = model_->itemFromIndex(idx.sibling(idx.row(), col_name));
     if (!it || it->data(kind_role).toInt() != kind_target) return;
-    it->setIcon(QIcon(QStringLiteral(":/icons/%1.bmp").arg(state_icon_name(s))));
+    it->setIcon(app_icon(state_icon_name(s)));
 }
 
 void target_panel::populate_properties(QStandardItem* name_item, const target_record& r)
@@ -653,7 +655,7 @@ QPersistentModelIndex target_panel::append_target_row(const target_record& in) {
     if (r.id.isEmpty()) r.id = new_target_id();
     auto* group = find_or_create_group(r.type);
     auto* name = new QStandardItem(r.name);
-    name->setIcon(QIcon(QStringLiteral(":/icons/computer.bmp")));
+    name->setIcon(app_icon(QStringLiteral("target")));
     name->setData(to_variant(r), record_role);
     name->setData(kind_target, kind_role);
     auto* st   = new QStandardItem(tr("Disconnected"));

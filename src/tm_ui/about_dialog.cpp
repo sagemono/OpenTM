@@ -61,12 +61,9 @@ about_dialog::about_dialog(QWidget* parent) : QDialog(parent) {
         "sagemono</a> "
 
         "<h4>Attributions</h4>"
-        "<p><b>FamFamFam Silk icon set</b> by Mark James - "
-        "<a href=\"http://www.famfamfam.com/lab/icons/silk/\">"
-        "famfamfam.com/lab/icons/silk</a> "
-        "Licensed under "
-        "<a href=\"https://creativecommons.org/licenses/by/2.5/\">"
-        "Creative Commons Attribution 2.5</a></p>"
+        "<p><b>Tabler Icons</b> by Pawe\u0142 Kuna - "
+        "<a href=\"https://tabler.io/icons\">tabler.io/icons</a> "
+        "Licensed under the MIT License.</p>"
         "<p><b>Qt 6</b> - LGPLv3. "
         "<br>"
         "<b>Catch2</b> - Boost Software License 1.0.</p>"));

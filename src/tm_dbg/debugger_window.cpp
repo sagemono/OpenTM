@@ -1,12 +1,12 @@
 #include "debugger_window.h"
 
 #include "debugger_panel.h"
-#include "run_icons.h"
 
 #include <tm_session/load_reply.h>
 #include <tm_session/symbol_files.h>
 #include <tm_session/target_address.h>
 #include <tm_ui/load_executable_dialog.h>
+#include <tm_ui/icons.h>
 #include <tm_ui/panels/console_panel.h>
 #include <tm_ui/save_text.h>
 
@@ -86,10 +86,10 @@ void debugger_window::build_ui() {
     bar->addWidget(type_box_);
 
     // the text is not shown, but screen readers use it
-    const auto button = [this, bar](run_icon icon, const QString& name, const QString& what) {
+    const auto button = [this, bar](const QString& icon, const QString& name, const QString& what) {
         auto* b = new QToolButton(this);
         b->setText(name);
-        b->setIcon(make_run_icon(icon));
+        b->setIcon(app_icon(icon));
         b->setIconSize(QSize(20, 20));
         b->setToolButtonStyle(Qt::ToolButtonIconOnly);
         b->setAutoRaise(true);
@@ -97,14 +97,14 @@ void debugger_window::build_ui() {
         bar->addWidget(b);
         return b;
     };
-    attach_btn_ = button(run_icon::attach, tr("Attach"), tr("Connect to the console and debug the program that runs there"));
-    detach_btn_ = button(run_icon::detach, tr("Detach"), tr("Remove the breakpoints, let the program run on and disconnect from the console, so another tool can use it"));
-    load_btn_   = button(run_icon::load, tr("Load..."), tr("Start a program for debugging. It stops at main() or before its first instruction."));
+    attach_btn_ = button(QStringLiteral("connect"), tr("Attach"), tr("Connect to the console and debug the program that runs there"));
+    detach_btn_ = button(QStringLiteral("disconnect"), tr("Detach"), tr("Remove the breakpoints, let the program run on and disconnect from the console, so another tool can use it"));
+    load_btn_   = button(QStringLiteral("load"), tr("Load..."), tr("Start a program for debugging. It stops at main() or before its first instruction."));
     connect(detach_btn_, &QToolButton::clicked, this, &debugger_window::detach);
     connect(load_btn_, &QToolButton::clicked, this, &debugger_window::load_program);
 
     build_reset_button(bar);
-    auto* symbols_btn = button(run_icon::symbols, tr("Symbols..."), tr("Load function names from the .elf or the .self it was built into"));
+    auto* symbols_btn = button(QStringLiteral("symbols"), tr("Symbols..."), tr("Load function names from the .elf or the .self it was built into"));
     connect(symbols_btn, &QToolButton::clicked, this, [this] {
         const auto path = QFileDialog::getOpenFileName(
             this, tr("Load symbols"), target_.file_server_dir,
@@ -649,7 +649,7 @@ void debugger_window::build_reset_button(QToolBar* bar) {
 
     reset_btn_ = new QToolButton(this);
     reset_btn_->setText(tr("Reset"));
-    reset_btn_->setIcon(make_run_icon(run_icon::reset));
+    reset_btn_->setIcon(app_icon(QStringLiteral("reset")));
     reset_btn_->setIconSize(QSize(20, 20));
     reset_btn_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     reset_btn_->setAutoRaise(true);

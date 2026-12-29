@@ -1,5 +1,7 @@
 #include "kernel_explorer_panel.h"
 
+#include "../icons.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QHBoxLayout>
@@ -49,23 +51,19 @@ const QString cat_modules     = QStringLiteral("Modules");
 const QString cat_segments    = QStringLiteral("Segment List");
 const QString cat_containers  = QStringLiteral("Memory Containers");
 
-QIcon ico(const char* name) {
-    return QIcon(QStringLiteral(":/icons/%1.bmp").arg(QLatin1String(name)));
-}
-
 QIcon icon_for_category(const QString& key) {
     static const QHash<QString, const char*> kMap = {
-        {QStringLiteral("PPU Threads"),          "script"},
-        {QStringLiteral("Mutexes"),              "lock"},
-        {QStringLiteral("Light Weight Mutexes"), "lock_open"},
-        {QStringLiteral("Condition Variables"),  "clock_go"},
-        {QStringLiteral("Event Queues"),         "table_multiple"},
-        {QStringLiteral("Modules"),              "bricks"},
-        {QStringLiteral("Segment List"),         "page_white_stack"},
-        {QStringLiteral("Memory Containers"),    "box"},
+        {QStringLiteral("PPU Threads"),          "threads"},
+        {QStringLiteral("Mutexes"),              "mutex"},
+        {QStringLiteral("Light Weight Mutexes"), "mutex-light"},
+        {QStringLiteral("Condition Variables"),  "condition"},
+        {QStringLiteral("Event Queues"),         "event-queue"},
+        {QStringLiteral("Modules"),              "module"},
+        {QStringLiteral("Segment List"),         "segments"},
+        {QStringLiteral("Memory Containers"),    "memory-container"},
     };
     const auto it = kMap.constFind(key);
-    return it == kMap.constEnd() ? QIcon() : ico(*it);
+    return it == kMap.constEnd() ? QIcon() : app_icon(QLatin1String(*it));
 }
 
 QString format_bytes(std::uint64_t b) {
@@ -273,12 +271,12 @@ kernel_explorer_panel::kernel_explorer_panel(QWidget* parent) : QWidget(parent) 
     status_label_->setStyleSheet(QStringLiteral("color:#888;"));
 
     tools->addWidget(refresh_btn_);
-    refresh_btn_->setIcon(ico("arrow_refresh"));
-    copy_value_btn_->setIcon(ico("page_white_copy"));
-    core_dump_btn_->setIcon(ico("bug"));
-    resume_btn_->setIcon(ico("control_play"));
-    pause_btn_->setIcon(ico("control_pause_blue"));
-    terminate_btn_->setIcon(ico("cross"));
+    refresh_btn_->setIcon(app_icon(QStringLiteral("refresh")));
+    copy_value_btn_->setIcon(app_icon(QStringLiteral("copy")));
+    core_dump_btn_->setIcon(app_icon(QStringLiteral("core-dump")));
+    resume_btn_->setIcon(app_icon(QStringLiteral("resume")));
+    pause_btn_->setIcon(app_icon(QStringLiteral("halt")));
+    terminate_btn_->setIcon(app_icon(QStringLiteral("terminate")));
     tools->addWidget(copy_value_btn_);
     tools->addWidget(core_dump_btn_);
     tools->addWidget(resume_btn_);
@@ -752,7 +750,7 @@ void kernel_explorer_panel::on_modules_ready(
     {
         auto* seglist = new QStandardItem(QStringLiteral("Segment List (%1)").arg(seg_total));
         seglist->setEditable(false);
-        seglist->setIcon(ico("page_white_stack"));
+        seglist->setIcon(app_icon(QStringLiteral("segments")));
         seglist->setData(kind_category, kind_role);
         seglist->setData(pid, pid_role);
         seglist->setData(cat_segments, category_role);

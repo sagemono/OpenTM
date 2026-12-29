@@ -25,7 +25,7 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Network Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Network Svg Widgets)
 
 # Release packaging does not need the test binary, and skipping it also
 # skips the Catch2 lookup below - which is what keeps a packaging build from
@@ -34,7 +34,7 @@ option(OPENTM_BUILD_TESTS "Build the unit tests" ON)
 
 # Fedora and most other distros still ship Catch2 2.x, which the tests do
 # not compile against. Prefer a system Catch2 3 when there is one and fetch
-# it otherwise, so a plain `dnf install qt6-qtbase-devel` is enough to
+# it otherwise, so a plain `dnf install qt6-qtbase-devel qt6-qtsvg-devel` is enough to
 # configure. Set OPENTM_FETCH_CATCH2=OFF to require the system package.
 option(OPENTM_FETCH_CATCH2 "Download Catch2 3 when the system has no compatible version" ON)
 

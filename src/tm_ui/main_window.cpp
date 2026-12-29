@@ -16,6 +16,7 @@
 #include "discovery_dialog.h"
 #include "shortcut_settings_dialog.h"
 #include "panels/console_panel.h"
+#include "icons.h"
 #include "save_text.h"
 #include "panels/file_explorer_panel.h"
 #include "panels/kernel_explorer_panel.h"
@@ -61,19 +62,6 @@
 #include <QToolButton>
 
 namespace opentm::tm_ui {
-
-namespace {
-
-QIcon ico(const char* name) {
-    const QString path = QStringLiteral(":/icons/%1.bmp").arg(QLatin1String(name));
-    QIcon icon(path);
-    if (icon.isNull()) { // TODO: remove
-        qWarning("OpenTM: icon resource %s failed to load. is icons.qrc " "compiled in? (check qrc_icons.cpp.obj is tens of KB, not " "a few hundred bytes)", qUtf8Printable(path));
-    }
-    return icon;
-}
-
-} // namespace
 
 main_window::main_window(const session_backend& backend, QWidget* parent) : QMainWindow(parent), backend_(backend)
 {
@@ -396,7 +384,7 @@ void main_window::close_slot(const QString& id) {
 void main_window::set_cp_tab_visible(bool on) {
     const int at = explorer_tabs_->indexOf(cp_stack_);
     if (on && at < 0) {
-        explorer_tabs_->addTab(cp_stack_, ico("table_gear"), tr("Communications Processor"));
+        explorer_tabs_->addTab(cp_stack_, app_icon(QStringLiteral("communications-processor")), tr("Communications Processor"));
     } else if (!on && at >= 0) {
         explorer_tabs_->removeTab(at);
         cp_stack_->setParent(this);
@@ -557,40 +545,40 @@ void main_window::build_menus() {
     connect(load_executable_action_, &QAction::triggered, load_controller_, &load_controller::load_and_run);
     connect(install_action_, &QAction::triggered, this, &main_window::on_install_package);
 
-    connect_action_->setIcon(ico("connect"));
-    disconnect_action_->setIcon(ico("disconnect"));
-    reset_action_->setIcon(ico("arrow_refresh"));
-    power_on_action_->setIcon(ico("control_play_blue"));
-    power_off_action_->setIcon(ico("control_stop_blue"));
-    power_off_force_action_->setIcon(ico("control_stop_blue"));
-    wake_on_lan_action_->setIcon(ico("lightning"));
-    load_executable_action_->setIcon(ico("application_go"));
-    install_action_->setIcon(ico("package_add"));
-    add_action_->setIcon(ico("computer_add"));
-    edit_action_->setIcon(ico("computer_edit"));
-    remove_action_->setIcon(ico("computer_delete"));
-    properties_action_->setIcon(ico("cog"));
-    import_props_action_->setIcon(ico("page_white_get"));
-    export_props_action_->setIcon(ico("page_white_put"));
+    connect_action_->setIcon(app_icon(QStringLiteral("connect")));
+    disconnect_action_->setIcon(app_icon(QStringLiteral("disconnect")));
+    reset_action_->setIcon(app_icon(QStringLiteral("reset")));
+    power_on_action_->setIcon(app_icon(QStringLiteral("power-on")));
+    power_off_action_->setIcon(app_icon(QStringLiteral("power-off")));
+    power_off_force_action_->setIcon(app_icon(QStringLiteral("power-off")));
+    wake_on_lan_action_->setIcon(app_icon(QStringLiteral("wake-on-lan")));
+    load_executable_action_->setIcon(app_icon(QStringLiteral("load")));
+    install_action_->setIcon(app_icon(QStringLiteral("install-package")));
+    add_action_->setIcon(app_icon(QStringLiteral("target-add")));
+    edit_action_->setIcon(app_icon(QStringLiteral("target-edit")));
+    remove_action_->setIcon(app_icon(QStringLiteral("target-remove")));
+    properties_action_->setIcon(app_icon(QStringLiteral("settings")));
+    import_props_action_->setIcon(app_icon(QStringLiteral("import")));
+    export_props_action_->setIcon(app_icon(QStringLiteral("export")));
 
     auto* view_menu = menuBar()->addMenu(tr("&View"));
     view_menu->setObjectName(QStringLiteral("ViewMenu"));
 
     auto* tools_menu = menuBar()->addMenu(tr("&Tools"));
     auto* search_action = tools_menu->addAction(tr("&Search for Targets..."));
-    search_action->setIcon(ico("folder_explore"));
+    search_action->setIcon(app_icon(QStringLiteral("target-search")));
     name_action(QStringLiteral("target.search"), search_action, QKeySequence(QStringLiteral("Ctrl+Shift+F")));
     connect(search_action, &QAction::triggered, target_panel_, &target_panel::search_requested);
     tools_menu->addSeparator();
 
     auto* prefs_action = tools_menu->addAction(tr("&Preferences..."));
-    prefs_action->setIcon(ico("cog"));
+    prefs_action->setIcon(app_icon(QStringLiteral("settings")));
     name_action(QStringLiteral("tools.preferences"), prefs_action, QKeySequence(QStringLiteral("Ctrl+,")));
     connect(prefs_action, &QAction::triggered, this, &main_window::open_preferences);
 
 
     auto* shortcuts_action = tools_menu->addAction(tr("Configure &Shortcuts..."));
-    shortcuts_action->setIcon(ico("table_gear"));
+    shortcuts_action->setIcon(app_icon(QStringLiteral("shortcuts")));
     connect(shortcuts_action, &QAction::triggered, this, [this] {
         shortcut_settings_dialog dlg(named_actions_, this);
         dlg.exec();
@@ -598,7 +586,7 @@ void main_window::build_menus() {
 
     auto* help_menu = menuBar()->addMenu(tr("&Help"));
     auto* about_action = help_menu->addAction(tr("&About OpenTM"));
-    about_action->setIcon(ico("cog"));
+    about_action->setIcon(app_icon(QStringLiteral("about")));
     name_action(QStringLiteral("help.about"), about_action, QKeySequence(QStringLiteral("F1")));
     connect(about_action, &QAction::triggered, this, [this] {
         about_dialog(this).exec();
@@ -803,7 +791,7 @@ void main_window::build_target_dock() {
     target_dock_ = new QDockWidget(tr("Targets"), this);
     target_dock_->setObjectName(QStringLiteral("TargetsDock"));
     target_dock_->setWidget(target_panel_);
-    target_dock_->setWindowIcon(ico("computer"));
+    target_dock_->setWindowIcon(app_icon(QStringLiteral("target")));
     target_dock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
     addDockWidget(Qt::LeftDockWidgetArea, target_dock_);
     resizeDocks({ target_dock_ }, { 320 }, Qt::Horizontal);
@@ -822,19 +810,19 @@ void main_window::build_central() {
     idle_files_  = new file_explorer_panel(files_stack_);
     idle_files_->setEnabled(false);
     files_stack_->addWidget(idle_files_);
-    explorer_tabs_->addTab(files_stack_, ico("folder_explore"), tr("File Explorer"));
+    explorer_tabs_->addTab(files_stack_, app_icon(QStringLiteral("file-explorer")), tr("File Explorer"));
 
     kernel_stack_ = new QStackedWidget(explorer_tabs_);
     idle_kernel_  = new kernel_explorer_panel(kernel_stack_);
     idle_kernel_->setEnabled(false);
     kernel_stack_->addWidget(idle_kernel_);
-    explorer_tabs_->addTab(kernel_stack_, ico("table_gear"), tr("Kernel Explorer"));
+    explorer_tabs_->addTab(kernel_stack_, app_icon(QStringLiteral("kernel")), tr("Kernel Explorer"));
 
     auto add_stub = [this](const QString& title, const QString& body) {
         auto* lbl = new QLabel(body);
         lbl->setAlignment(Qt::AlignCenter);
         lbl->setStyleSheet(QStringLiteral("color:#777; font-style:italic; padding:24px;"));
-        explorer_tabs_->addTab(lbl, ico("text_align_left"), title);
+        explorer_tabs_->addTab(lbl, app_icon(QStringLiteral("file-trace")), title);
     };
     add_stub(tr("File Trace"), tr("File-serving trace - not implemented yet"));
 
@@ -855,7 +843,7 @@ void main_window::build_wire_log() {
     wire_log_dock_ = new QDockWidget(tr("Wire Log"), this);
     wire_log_dock_->setObjectName(QStringLiteral("WireLogDock"));
     wire_log_dock_->setWidget(wire_stack_);
-    wire_log_dock_->setWindowIcon(ico("layout_content"));
+    wire_log_dock_->setWindowIcon(app_icon(QStringLiteral("wire-log")));
     wire_log_dock_->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::RightDockWidgetArea);
     addDockWidget(Qt::BottomDockWidgetArea, wire_log_dock_);
     if (auto* view = findChild<QMenu*>(QStringLiteral("ViewMenu"))) {
@@ -873,7 +861,7 @@ void main_window::build_console() {
     console_dock_ = new QDockWidget(tr("Console"), this);
     console_dock_->setObjectName(QStringLiteral("ConsoleDock"));
     console_dock_->setWidget(console_stack_);
-    console_dock_->setWindowIcon(ico("application_view_list"));
+    console_dock_->setWindowIcon(app_icon(QStringLiteral("console")));
     console_dock_->setAllowedAreas(Qt::AllDockWidgetAreas);
     addDockWidget(Qt::BottomDockWidgetArea, console_dock_);
 

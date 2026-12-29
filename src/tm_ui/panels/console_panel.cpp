@@ -2,6 +2,7 @@
 
 #include "../app_prefs.h"
 #include "../find_dialog.h"
+#include "../icons.h"
 
 #include <QAction>
 #include <QColor>
@@ -333,10 +334,10 @@ void console_panel::install_context_menu(QPlainTextEdit* view) {
         // the oldest Qt we support.
         auto* find = menu->addAction(tr("&Find..."), this, &console_panel::focus_find);
         find->setShortcut(QKeySequence::Find);
-        find->setIcon(QIcon(QStringLiteral(":/icons/folder_explore.bmp")));
+        find->setIcon(app_icon(QStringLiteral("find")));
 
         auto* clear_this = menu->addAction(tr("C&lear \"%1\"").arg(current_channel_name()), this, &console_panel::clear_current);
-        clear_this->setIcon(QIcon(QStringLiteral(":/icons/delete.bmp")));
+        clear_this->setIcon(app_icon(QStringLiteral("delete")));
 
         menu->addAction(tr("Clear &All Channels"), this, &console_panel::clear);
         menu->addSeparator();

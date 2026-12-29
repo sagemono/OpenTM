@@ -54,7 +54,7 @@
     },
     {
       "name": "linux-debug",
-      "displayName": "Linux + Ninja (Debug) - system Qt6 (dnf install qt6-qtbase-devel), Catch2 3 fetched if absent",
+      "displayName": "Linux + Ninja (Debug) - system Qt6 (dnf install qt6-qtbase-devel qt6-qtsvg-devel), Catch2 3 fetched if absent",
       "inherits": "base",
       "generator": "Ninja",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" },

@@ -14,7 +14,7 @@ ctest --preset msvc-debug
 
 `build.bat` wraps configure, build, test, deploy and run in one step - `build.bat release run` builds Release and launches the GUI. Presets are also provided for the Visual Studio generator (`vs2022`), which does not need a Developer shell.
 
-`vcpkg.json` sets `default-features: false` on `qtbase`, so every Qt feature the project uses has to be listed explicitly - including ones Qt normally enables itself. `png` is one of them; without it Qt silently cannot decode PNG images and the icons come up blank.
+`vcpkg.json` sets `default-features: false` on `qtbase`, so every Qt feature the project uses has to be listed explicitly - including ones Qt normally enables itself. The icons are SVG files, which need the `qtsvg` port.
 
 ### Without vcpkg
 
@@ -33,8 +33,8 @@ This is also what CI uses, so Windows release builds never wait on a Qt compile.
 The presets use the system Qt 6.
 
 ```sh
-sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel    # Fedora
-sudo apt install g++ cmake ninja-build qt6-base-dev            # Debian/Ubuntu
+sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtsvg-devel    # Fedora
+sudo apt install g++ cmake ninja-build qt6-base-dev qt6-svg-dev             # Debian/Ubuntu, libqt6svg6-dev on 22.04
 
 cmake --preset linux-debug
 cmake --build --preset linux-debug
@@ -49,7 +49,7 @@ ctest --preset linux-debug
 
 ```sh
 xcode-select --install
-brew install cmake ninja qtbase
+brew install cmake ninja qtbase qtsvg
 
 cmake --preset macos-debug
 cmake --build --preset macos-debug

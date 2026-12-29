@@ -4,6 +4,7 @@ qt_add_executable(opentm_tray
     tray_supervisor.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/about_dialog.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/app_style.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/icons.qrc
 )
 
@@ -18,6 +19,7 @@ target_link_libraries(opentm_tray
         tm_launch
         Qt6::Core
         Qt6::Network
+        Qt6::Svg
         Qt6::Widgets
 )
 

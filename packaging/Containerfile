@@ -16,6 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3-pip \
         qt6-base-dev \
         qt6-base-dev-tools \
+        libqt6svg6-dev \
         qt6-wayland \
         libcapstone-dev \
         pkg-config \

@@ -4,8 +4,6 @@ qt_add_executable(opentm_dbg
     debugger_window.h
     debugger_panel.cpp
     debugger_panel.h
-    run_icons.cpp
-    run_icons.h
     source_panel.cpp
     source_panel.h
     ../tm_ui/load_executable_dialog.cpp
@@ -19,6 +17,8 @@ qt_add_executable(opentm_dbg
     ../tm_ui/panels/console_panel.cpp
     ../tm_ui/panels/console_panel.h
     ../tm_ui/tty_channel.h
+    ../tm_ui/icons.cpp
+    ../tm_ui/icons.h
     ../tm_ui/icons.qrc
 )
 
@@ -36,6 +36,7 @@ target_link_libraries(opentm_dbg PRIVATE
     tm_launch
     Qt6::Core
     Qt6::Gui
+    Qt6::Svg
     Qt6::Widgets
 )
 

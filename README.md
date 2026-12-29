@@ -71,11 +71,9 @@ A few features invoke executables that ship with the official SDK. OpenTM does n
 
 ## Attributions
 
-**FamFamFam Silk icon set** by Mark James - <http://www.famfamfam.com/lab/icons/silk/> 
+**Tabler Icons** by Paweł Kuna - <https://tabler.io/icons>
 
-Licensed under [Creative Commons Attribution 2.5][ccby25].
-
-[ccby25]: https://creativecommons.org/licenses/by/2.5/
+Licensed under [MIT](resources/icons/LICENSE.txt).
 
 ## Licence
 

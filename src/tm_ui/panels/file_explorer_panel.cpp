@@ -1,5 +1,7 @@
 #include "file_explorer_panel.h"
 
+#include "../icons.h"
+
 #include "../app_prefs.h"
 
 #include <QAbstractItemView>
@@ -86,18 +88,18 @@ QString format_timestamp(std::uint32_t secs) {
 
 QString icon_for_device(const QString& name) {
     const QString n = name.toLower();
-    if (n.startsWith(QLatin1String("dev_hdd")))    return QStringLiteral("drive");
-    if (n.startsWith(QLatin1String("dev_usb")))    return QStringLiteral("drive_usb");
-    if (n.startsWith(QLatin1String("dev_flash")))  return QStringLiteral("drive_flash");
-    if (n.startsWith(QLatin1String("dev_ms")))     return QStringLiteral("drive_ms");
-    if (n.startsWith(QLatin1String("dev_sd")))     return QStringLiteral("drive_sd");
-    if (n.startsWith(QLatin1String("dev_cf")))     return QStringLiteral("drive_cf");
+    if (n.startsWith(QLatin1String("dev_hdd")))    return QStringLiteral("drive-hdd");
+    if (n.startsWith(QLatin1String("dev_usb")))    return QStringLiteral("drive-usb");
+    if (n.startsWith(QLatin1String("dev_flash")))  return QStringLiteral("drive-flash");
+    if (n.startsWith(QLatin1String("dev_ms")))     return QStringLiteral("drive-ms");
+    if (n.startsWith(QLatin1String("dev_sd")))     return QStringLiteral("drive-sd");
+    if (n.startsWith(QLatin1String("dev_cf")))     return QStringLiteral("drive-cf");
     if (n == QLatin1String("dev_bdvd") || n == QLatin1String("dev_ps2disc")
         || n.startsWith(QLatin1String("dev_bdemu"))) {
-        return QStringLiteral("drive_disk");
+        return QStringLiteral("drive-disc");
     }
     if (n == QLatin1String("app_home") || n == QLatin1String("host_root")) {
-        return QStringLiteral("folder_explore");
+        return QStringLiteral("folder-host");
     }
     return QString();
 }
@@ -114,54 +116,54 @@ bool is_executable_name(const QString& name) {
 QString icon_for_file(const QString& ext) {
     static const QHash<QString, QString> kMap = {
         // executables and modules
-        {QStringLiteral("self"),  QStringLiteral("application")},
-        {QStringLiteral("fself"), QStringLiteral("application")},
-        {QStringLiteral("elf"),   QStringLiteral("application")},
-        {QStringLiteral("bin"),   QStringLiteral("box")},
-        {QStringLiteral("sprx"),  QStringLiteral("plugin")},
-        {QStringLiteral("prx"),   QStringLiteral("plugin")},
+        {QStringLiteral("self"),  QStringLiteral("file-program")},
+        {QStringLiteral("fself"), QStringLiteral("file-program")},
+        {QStringLiteral("elf"),   QStringLiteral("file-program")},
+        {QStringLiteral("bin"),   QStringLiteral("file-binary")},
+        {QStringLiteral("sprx"),  QStringLiteral("file-library")},
+        {QStringLiteral("prx"),   QStringLiteral("file-library")},
         // packages / images
-        {QStringLiteral("pkg"),   QStringLiteral("package")},
-        {QStringLiteral("iso"),   QStringLiteral("drive_disk")},
-        {QStringLiteral("pup"),   QStringLiteral("package")},
+        {QStringLiteral("pkg"),   QStringLiteral("file-package")},
+        {QStringLiteral("iso"),   QStringLiteral("drive-disc")},
+        {QStringLiteral("pup"),   QStringLiteral("file-package")},
         // metadata / config
-        {QStringLiteral("sfo"),   QStringLiteral("page_white_gear")},
-        {QStringLiteral("sft"),   QStringLiteral("page_white_gear")},
-        {QStringLiteral("ini"),   QStringLiteral("page_white_gear")},
-        {QStringLiteral("cfg"),   QStringLiteral("page_white_gear")},
-        {QStringLiteral("xml"),   QStringLiteral("page_white_code")},
-        {QStringLiteral("json"),  QStringLiteral("page_white_code")},
+        {QStringLiteral("sfo"),   QStringLiteral("file-settings")},
+        {QStringLiteral("sft"),   QStringLiteral("file-settings")},
+        {QStringLiteral("ini"),   QStringLiteral("file-settings")},
+        {QStringLiteral("cfg"),   QStringLiteral("file-settings")},
+        {QStringLiteral("xml"),   QStringLiteral("file-code")},
+        {QStringLiteral("json"),  QStringLiteral("file-code")},
         // text / logs
-        {QStringLiteral("txt"),   QStringLiteral("page_white_text")},
-        {QStringLiteral("log"),   QStringLiteral("report")},
+        {QStringLiteral("txt"),   QStringLiteral("file-text")},
+        {QStringLiteral("log"),   QStringLiteral("file-log")},
         // images
-        {QStringLiteral("png"),   QStringLiteral("picture")},
-        {QStringLiteral("jpg"),   QStringLiteral("picture")},
-        {QStringLiteral("jpeg"),  QStringLiteral("picture")},
-        {QStringLiteral("bmp"),   QStringLiteral("picture")},
-        {QStringLiteral("gif"),   QStringLiteral("picture")},
-        {QStringLiteral("dds"),   QStringLiteral("picture")},
-        {QStringLiteral("gim"),   QStringLiteral("picture")},
+        {QStringLiteral("png"),   QStringLiteral("file-picture")},
+        {QStringLiteral("jpg"),   QStringLiteral("file-picture")},
+        {QStringLiteral("jpeg"),  QStringLiteral("file-picture")},
+        {QStringLiteral("bmp"),   QStringLiteral("file-picture")},
+        {QStringLiteral("gif"),   QStringLiteral("file-picture")},
+        {QStringLiteral("dds"),   QStringLiteral("file-picture")},
+        {QStringLiteral("gim"),   QStringLiteral("file-picture")},
         // video / audio
-        {QStringLiteral("pam"),   QStringLiteral("film")},
-        {QStringLiteral("mp4"),   QStringLiteral("film")},
-        {QStringLiteral("m4v"),   QStringLiteral("film")},
-        {QStringLiteral("bik"),   QStringLiteral("film")},
-        {QStringLiteral("at3"),   QStringLiteral("music")},
-        {QStringLiteral("msf"),   QStringLiteral("music")},
-        {QStringLiteral("vag"),   QStringLiteral("music")},
-        {QStringLiteral("wav"),   QStringLiteral("music")},
-        {QStringLiteral("mp3"),   QStringLiteral("music")},
+        {QStringLiteral("pam"),   QStringLiteral("file-film")},
+        {QStringLiteral("mp4"),   QStringLiteral("file-film")},
+        {QStringLiteral("m4v"),   QStringLiteral("file-film")},
+        {QStringLiteral("bik"),   QStringLiteral("file-film")},
+        {QStringLiteral("at3"),   QStringLiteral("file-music")},
+        {QStringLiteral("msf"),   QStringLiteral("file-music")},
+        {QStringLiteral("vag"),   QStringLiteral("file-music")},
+        {QStringLiteral("wav"),   QStringLiteral("file-music")},
+        {QStringLiteral("mp3"),   QStringLiteral("file-music")},
         // archives
-        {QStringLiteral("zip"),   QStringLiteral("compress")},
-        {QStringLiteral("gz"),    QStringLiteral("compress")},
-        {QStringLiteral("psarc"), QStringLiteral("compress")},
+        {QStringLiteral("zip"),   QStringLiteral("file-archive")},
+        {QStringLiteral("gz"),    QStringLiteral("file-archive")},
+        {QStringLiteral("psarc"), QStringLiteral("file-archive")},
         // fonts
-        {QStringLiteral("ttf"),   QStringLiteral("font")},
-        {QStringLiteral("pfd"),   QStringLiteral("font")},
+        {QStringLiteral("ttf"),   QStringLiteral("file-font")},
+        {QStringLiteral("pfd"),   QStringLiteral("file-font")},
     };
     const auto it = kMap.constFind(ext.toLower());
-    return it == kMap.constEnd() ? QStringLiteral("page_white") : *it;
+    return it == kMap.constEnd() ? QStringLiteral("file") : *it;
 }
 
 QString file_extension(const std::string& name) {
@@ -187,17 +189,17 @@ file_explorer_panel::file_explorer_panel(QWidget* parent)
     auto* path_label = new QLabel(tr("Path:"), this);
     path_edit_ = new QLineEdit(QStringLiteral("/"), this);
     auto* go_btn = new QPushButton(tr("Go"), this);
-    go_btn->setIcon(QIcon(QStringLiteral(":/icons/arrow_redo.bmp")));
+    go_btn->setIcon(app_icon(QStringLiteral("go")));
     back_btn_ = new QPushButton(tr("Back"), this);
     fwd_btn_  = new QPushButton(tr("Forward"), this);
-    back_btn_->setIcon(QIcon(QStringLiteral(":/icons/arrow_left.bmp")));
-    fwd_btn_->setIcon(QIcon(QStringLiteral(":/icons/arrow_right.bmp")));
+    back_btn_->setIcon(app_icon(QStringLiteral("back")));
+    fwd_btn_->setIcon(app_icon(QStringLiteral("forward")));
     back_btn_->setToolTip(tr("Back (mouse button 4)"));
     fwd_btn_->setToolTip(tr("Forward (mouse button 5)"));
     auto* up_btn = new QPushButton(tr("Up"), this);
-    up_btn->setIcon(QIcon(QStringLiteral(":/icons/arrow_up.bmp")));
+    up_btn->setIcon(app_icon(QStringLiteral("up")));
     auto* refresh_btn = new QPushButton(tr("Refresh"), this);
-    refresh_btn->setIcon(QIcon(QStringLiteral(":/icons/arrow_refresh.bmp")));
+    refresh_btn->setIcon(app_icon(QStringLiteral("refresh")));
     path_row->addWidget(path_label);
     path_row->addWidget(path_edit_, 1);
     path_row->addWidget(go_btn);
@@ -383,18 +385,18 @@ void file_explorer_panel::show_context_menu(const QPoint& pos) {
     const bool at_mount_table = current_path_.isEmpty() || current_path_ == QLatin1String("/");
 
     if (at_mount_table) {
-        auto* refresh = menu.addAction(QIcon(QStringLiteral(":/icons/arrow_refresh.bmp")), tr("Re&fresh"));
+        auto* refresh = menu.addAction(app_icon(QStringLiteral("refresh")), tr("Re&fresh"));
         connect(refresh, &QAction::triggered, this, [this] {
             if (!current_path_.isEmpty()) emit list_directory_requested(current_path_);
         });
         if (idx.isValid()) {
             const QString full = absolute_path_for(idx.row());
-            auto* open = menu.addAction(QIcon(QStringLiteral(":/icons/folder_explore.bmp")), tr("&Open"));
+            auto* open = menu.addAction(app_icon(QStringLiteral("load")), tr("&Open"));
             connect(open, &QAction::triggered, this, [this, full] {
                 navigate_to(full.endsWith(QLatin1Char('/')) ? full : full + QLatin1Char('/'));
             });
             menu.setDefaultAction(open);
-            auto* copy = menu.addAction(QIcon(QStringLiteral(":/icons/page_white_copy.bmp")), tr("&Copy Path"));
+            auto* copy = menu.addAction(app_icon(QStringLiteral("copy")), tr("&Copy Path"));
             connect(copy, &QAction::triggered, this, [full] {
                 QGuiApplication::clipboard()->setText(full);
             });
@@ -411,12 +413,12 @@ void file_explorer_panel::show_context_menu(const QPoint& pos) {
         const QString full = absolute_path_for(row);
 
         if (is_dir) {
-            auto* open = menu.addAction(QIcon(QStringLiteral(":/icons/folder_explore.bmp")), tr("&Open"));
+            auto* open = menu.addAction(app_icon(QStringLiteral("load")), tr("&Open"));
             connect(open, &QAction::triggered, this, [this, full] {
                 navigate_to(full.endsWith(QLatin1Char('/')) ? full : full + QLatin1Char('/'));
             });
         } else if (is_executable_name(name)) {
-            auto* run = menu.addAction(QIcon(QStringLiteral(":/icons/application_go.bmp")), tr("&Run on Target"));
+            auto* run = menu.addAction(app_icon(QStringLiteral("load")), tr("&Run on Target"));
             connect(run, &QAction::triggered, this, [this, full] {
                 emit run_requested(full);
             });
@@ -424,7 +426,7 @@ void file_explorer_panel::show_context_menu(const QPoint& pos) {
         }
 
         if (!is_dir) {
-            auto* dl = menu.addAction(QIcon(QStringLiteral(":/icons/page_white_put.bmp")), tr("&Download..."));
+            auto* dl = menu.addAction(app_icon(QStringLiteral("export")), tr("&Download..."));
             const auto* size_item = model_->item(row, 2);
             // the size column is formatted for humans, so carry the raw value
             const quint32 size = size_item ? size_item->data(Qt::UserRole + 1).toUInt() : 0;
@@ -433,12 +435,12 @@ void file_explorer_panel::show_context_menu(const QPoint& pos) {
             });
         }
 
-        auto* del = menu.addAction(QIcon(QStringLiteral(":/icons/delete.bmp")), tr("De&lete"));
+        auto* del = menu.addAction(app_icon(QStringLiteral("delete")), tr("De&lete"));
         connect(del, &QAction::triggered, this, [this, full, is_dir] {
             emit delete_requested(full, is_dir);
         });
 
-        auto* ren = menu.addAction(QIcon(QStringLiteral(":/icons/pencil.bmp")), tr("Rena&me..."));
+        auto* ren = menu.addAction(app_icon(QStringLiteral("rename")), tr("Rena&me..."));
         connect(ren, &QAction::triggered, this, [this, full, name] {
             bool ok = false;
             const auto to = QInputDialog::getText(this, tr("Rename"), tr("New name for %1:").arg(name), QLineEdit::Normal, name, &ok).trimmed();
@@ -450,7 +452,7 @@ void file_explorer_panel::show_context_menu(const QPoint& pos) {
             emit rename_requested(full, to);
         });
 
-        auto* props = menu.addAction(QIcon(QStringLiteral(":/icons/cog.bmp")), tr("P&roperties..."));
+        auto* props = menu.addAction(app_icon(QStringLiteral("settings")), tr("P&roperties..."));
         connect(props, &QAction::triggered, this, [this, full, row] {
             const auto at = [this, row](int col) -> quint64 {
                 auto* it = model_->item(row, col);
@@ -460,14 +462,14 @@ void file_explorer_panel::show_context_menu(const QPoint& pos) {
             emit properties_requested(full, md ? md->data(Qt::UserRole + 1).toUInt() : 0, at(col_accessed), at(col_modified), at(col_created));
         });
 
-        auto* copy = menu.addAction(QIcon(QStringLiteral(":/icons/page_white_copy.bmp")), tr("&Copy Path"));
+        auto* copy = menu.addAction(app_icon(QStringLiteral("copy")), tr("&Copy Path"));
         connect(copy, &QAction::triggered, this, [full] {
             QGuiApplication::clipboard()->setText(full);
         });
         menu.addSeparator();
     }
 
-    auto* newdir = menu.addAction(QIcon(QStringLiteral(":/icons/add.bmp")), tr("&New Folder..."));
+    auto* newdir = menu.addAction(app_icon(QStringLiteral("folder-new")), tr("&New Folder..."));
     connect(newdir, &QAction::triggered, this, [this] {
         bool ok = false;
         const auto name = QInputDialog::getText(this, tr("New Folder"), tr("Folder name:"), QLineEdit::Normal, QString(), &ok).trimmed();
@@ -479,12 +481,12 @@ void file_explorer_panel::show_context_menu(const QPoint& pos) {
         emit make_dir_requested(current_path_, name);
     });
 
-    auto* up = menu.addAction(QIcon(QStringLiteral(":/icons/page_white_get.bmp")), tr("&Upload Here..."));
+    auto* up = menu.addAction(app_icon(QStringLiteral("import")), tr("&Upload Here..."));
     connect(up, &QAction::triggered, this, [this] {
         emit upload_requested(current_path_);
     });
 
-    auto* refresh = menu.addAction(QIcon(QStringLiteral(":/icons/arrow_refresh.bmp")), tr("Re&fresh"));
+    auto* refresh = menu.addAction(app_icon(QStringLiteral("refresh")), tr("Re&fresh"));
     connect(refresh, &QAction::triggered, this, [this] {
         if (!current_path_.isEmpty()) emit list_directory_requested(current_path_);
     });
@@ -507,7 +509,7 @@ void file_explorer_panel::show_directory(
         path_edit_->setText(path);
     }
 
-    const QIcon dir_icon(QStringLiteral(":/icons/folder.bmp"));
+    const QIcon dir_icon = app_icon(QStringLiteral("folder"));
     QHash<QString, QIcon> icon_cache;
 
     for (const auto& e : entries) {
@@ -522,7 +524,7 @@ void file_explorer_panel::show_directory(
         if (is_dir) {
             key = icon_for_device(entry_name);
         } else if (is_executable_name(entry_name)) {
-            key = QStringLiteral("application");
+            key = QStringLiteral("file-program");
         } else {
             key = icon_for_file(ext);
         }
@@ -533,7 +535,7 @@ void file_explorer_panel::show_directory(
             auto it = icon_cache.constFind(key);
             if (it == icon_cache.constEnd()) {
                 it = icon_cache.insert(
-                    key, QIcon(QStringLiteral(":/icons/%1.bmp").arg(key)));
+                    key, app_icon(key));
             }
             n->setIcon(*it);
         }

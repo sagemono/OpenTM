@@ -16,6 +16,10 @@
         "png"
       ]
     },
+    {
+      "name": "qtsvg",
+      "default-features": false
+    },
     "catch2",
     {
       "name": "capstone",

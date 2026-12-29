@@ -1,5 +1,7 @@
 #include "tray_supervisor.h"
 
+#include <tm_ui/icons.h>
+
 #include <tm_launch/launch.h>
 #include <tm_ui/about_dialog.h>
 #include <tm_ui/app_style.h>
@@ -45,7 +47,7 @@ bool tray_supervisor::start(bool open_gui_now) {
 }
 
 void tray_supervisor::build_tray() {
-    tray_ = new QSystemTrayIcon(QIcon(QStringLiteral(":/icons/computer.bmp")), this);
+    tray_ = new QSystemTrayIcon(opentm::tm_ui::app_icon(QStringLiteral("target")), this);
     tray_->setToolTip(tr("OpenTM"));
 
     auto* menu = new QMenu;
@@ -61,7 +63,7 @@ void tray_supervisor::build_tray() {
 
     menu->addSeparator();
     targets_menu_ = menu->addMenu(tr("Targets"));
-    targets_menu_->setIcon(QIcon(QStringLiteral(":/icons/computer.bmp")));
+    targets_menu_->setIcon(opentm::tm_ui::app_icon(QStringLiteral("target")));
     connect(targets_menu_, &QMenu::aboutToShow, this, &tray_supervisor::rebuild_targets_menu);
 
     menu->addSeparator();
@@ -211,7 +213,7 @@ void tray_supervisor::rebuild_targets_menu() {
         const bool up     = t.value("connected").toBool();
 
         auto* sub = targets_menu_->addMenu(QStringLiteral("%1  (%2:%3)").arg(name, t.value("host").toString()).arg(t.value("port").toInt()));
-        sub->setIcon(QIcon(up ? QStringLiteral(":/icons/server_connect.bmp") : QStringLiteral(":/icons/computer.bmp")));
+        sub->setIcon(opentm::tm_ui::app_icon(up ? QStringLiteral("target-connected") : QStringLiteral("target")));
 
         auto* state = sub->addAction(ready ? tr("Session ready") : up ? tr("Connected") : tr("Disconnected"));
         state->setEnabled(false);

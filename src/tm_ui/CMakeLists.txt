@@ -18,6 +18,8 @@ qt_add_executable(opentm_app
     app_style.h
     app_prefs.cpp
     app_prefs.h
+    icons.cpp
+    icons.h
     save_text.cpp
     save_text.h
     discovery_dialog.cpp
@@ -77,6 +79,7 @@ target_link_libraries(opentm_app
         tm_launch
         Qt6::Core
         Qt6::Network
+        Qt6::Svg
         Qt6::Widgets
 )
 

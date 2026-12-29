@@ -1,7 +1,7 @@
 #include "debugger_panel.h"
-#include "run_icons.h"
 #include "source_panel.h"
 
+#include <tm_ui/icons.h>
 #include <tm_ui/panels/console_panel.h>
 
 #include <QAbstractItemView>
@@ -97,10 +97,10 @@ void debugger_panel::build_ui() {
     bar->addSeparator();
 
     // the text is not shown, but screen readers use it
-    const auto button = [this, bar](run_icon icon, const QString& name, const QString& what, const QKeySequence& keys = {}) {
+    const auto button = [this, bar](const QString& icon, const QString& name, const QString& what, const QKeySequence& keys = {}) {
         auto* b = new QToolButton(this);
         b->setText(name);
-        b->setIcon(make_run_icon(icon));
+        b->setIcon(app_icon(icon));
         b->setIconSize(QSize(20, 20));
         b->setToolButtonStyle(Qt::ToolButtonIconOnly);
         b->setAutoRaise(true);
@@ -115,12 +115,12 @@ void debugger_panel::build_ui() {
         connect(s, &QShortcut::activated, b, &QToolButton::click);
     };
     const QKeySequence f5(Qt::Key_F5), f10(Qt::Key_F10), f11(Qt::Key_F11), shift_f11(Qt::SHIFT | Qt::Key_F11);
-    resume_btn_    = button(run_icon::resume, tr("Resume"), tr("Let the program run on"), f5);
-    halt_btn_      = button(run_icon::halt, tr("Halt"), tr("Stop the program where it is"));
+    resume_btn_    = button(QStringLiteral("resume"), tr("Resume"), tr("Let the program run on"), f5);
+    halt_btn_      = button(QStringLiteral("halt"), tr("Halt"), tr("Stop the program where it is"));
     bar->addSeparator();
-    step_over_btn_ = button(run_icon::step_over, tr("Step Over"), tr("Run to the next line, through the functions it calls"), f10);
-    step_into_btn_ = button(run_icon::step_into, tr("Step Into"), tr("Run to the next line or into a function of this one that has a source file"), f11);
-    step_out_btn_  = button(run_icon::step_out, tr("Step Out"), tr("Run until this function returns"), shift_f11);
+    step_over_btn_ = button(QStringLiteral("step-over"), tr("Step Over"), tr("Run to the next line, through the functions it calls"), f10);
+    step_into_btn_ = button(QStringLiteral("step-into"), tr("Step Into"), tr("Run to the next line or into a function of this one that has a source file"), f11);
+    step_out_btn_  = button(QStringLiteral("step-out"), tr("Step Out"), tr("Run until this function returns"), shift_f11);
     shortcut(resume_btn_, f5);
     shortcut(step_over_btn_, f10);
     shortcut(step_into_btn_, f11);
@@ -136,7 +136,7 @@ void debugger_panel::build_ui() {
 
     bar->addSeparator();
     // F9 belongs to the panes, as it is for the one the cursor is in
-    bp_btn_ = button(run_icon::breakpoint, tr("Toggle Breakpoint"), tr("Set or remove a breakpoint at the selected instruction"), QKeySequence(Qt::Key_F9));
+    bp_btn_ = button(QStringLiteral("breakpoint"), tr("Toggle Breakpoint"), tr("Set or remove a breakpoint at the selected instruction"), QKeySequence(Qt::Key_F9));
 
     auto* spacer = new QWidget(this);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);

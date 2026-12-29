@@ -3,7 +3,6 @@
 *.bat text eol=crlf
 
 # Never touch these
-*.bmp  binary
 *.png  binary
 *.ico  binary
 *.icns binary

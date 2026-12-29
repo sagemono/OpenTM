@@ -1,5 +1,7 @@
 #include "wire_log_panel.h"
 
+#include "../icons.h"
+
 #include "../find_dialog.h"
 
 #include <QAction>
@@ -91,11 +93,11 @@ void wire_log_panel::show_context_menu(const QPoint& pos) {
     // Set the shortcut separately rather than through the addAction overload
     // that takes one - that overload is Qt 6.3, and the release bundle is
     // built against the oldest Qt we support.
-    auto* find = menu->addAction(QIcon(QStringLiteral(":/icons/folder_explore.bmp")), tr("&Find..."), this, &wire_log_panel::focus_find);
+    auto* find = menu->addAction(app_icon(QStringLiteral("find")), tr("&Find..."), this, &wire_log_panel::focus_find);
     find->setShortcut(QKeySequence::Find);
-    menu->addAction(QIcon(QStringLiteral(":/icons/delete.bmp")), tr("C&lear"), this, &wire_log_panel::clear);
+    menu->addAction(app_icon(QStringLiteral("delete")), tr("C&lear"), this, &wire_log_panel::clear);
     menu->addSeparator();
-    menu->addAction(QIcon(QStringLiteral(":/icons/page_white_put.bmp")), tr("&Save to File..."), this, [this] { emit save_requested(); });
+    menu->addAction(app_icon(QStringLiteral("export")), tr("&Save to File..."), this, [this] { emit save_requested(); });
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->popup(view_->mapToGlobal(pos));
 }
