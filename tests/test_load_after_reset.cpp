@@ -226,6 +226,19 @@ TEST_CASE("a load with a reset runs once the console is back", "[load_after_rese
     CHECK(f.session.is_session_ready());
 }
 
+TEST_CASE("an agent that reports in before the reset does not start the load", "[load_after_reset]") {
+    ensure_app();
+    fixture f;
+    f.console.agent_is_up = false;
+    f.load_with_reset();
+    f.console.agent_up();   // still from before the reset
+    CHECK(wait_for([&] { return f.console.loads > 0 && f.console.connections == 2; }, 6000));
+    INFO(f.log.join(QLatin1Char('\n')).toStdString());
+    CHECK(f.console.resets == 1);
+    CHECK(f.console.loads_before_reset == 0);
+    CHECK(f.console.loads == 1);
+}
+
 TEST_CASE("a reset does not wait for the usual reconnect time", "[load_after_reset]") {
     ensure_app();
     fixture f(core::target_timeouts{}.reconnect_ms);

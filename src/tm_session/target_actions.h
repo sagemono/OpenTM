@@ -61,7 +61,7 @@ private:
     void resume_pending_load();
     void drop_pending_load(const QString& why);
     
-    struct pending_load { QString path; load_options opts; bool agent_up = false; };
+    struct pending_load { QString path; load_options opts; bool agent_up = false; bool link_lost = false; };
     std::optional<pending_load> pending_load_;
     QTimer                      pending_load_timeout_;
 

@@ -42,6 +42,10 @@ QByteArray reset_payload(std::uint64_t boot_value, std::uint64_t boot_mask) {
 target_actions::target_actions(opentm::tm_core::tcp_connection* conn, session_controller* sess, QObject* parent) : QObject(parent), connection_(conn), session_(sess) {
     connect(sess, &session_controller::debug_agent_ready, this, &target_actions::on_debug_agent_ready);
     connect(sess, &session_controller::session_ready, this, &target_actions::resume_pending_load);
+    connect(conn, &opentm::tm_core::tcp_connection::state_changed, this, [this](opentm::tm_core::tcp_connection::state s) {
+        using state = opentm::tm_core::tcp_connection::state;
+        if (pending_load_ && (s == state::disconnected || s == state::error_state)) pending_load_->link_lost = true;
+    });
     pending_load_timeout_.setSingleShot(true);
     pending_load_timeout_.setInterval(120000);
     connect(&pending_load_timeout_, &QTimer::timeout, this, [this] {
@@ -73,6 +77,8 @@ void target_actions::drop_pending_load(const QString& why) {
 
 void target_actions::on_debug_agent_ready() {
     if (!pending_load_) return;
+    // A DEX console closes the connection when it resets. Until then this is still the agent from before.
+    if (session_->is_cfw_dex() && !pending_load_->link_lost) return;
     pending_load_->agent_up = true;
     resume_pending_load();
 }
