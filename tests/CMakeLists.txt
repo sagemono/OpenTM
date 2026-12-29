@@ -105,5 +105,7 @@ target_compile_definitions(tm_dbg_tests PRIVATE OPENTM_SOURCE_DIR="${CMAKE_SOURC
 opentm_target_speedup(tm_dbg_tests GUI CATCH2)
 
 include(Catch)
-catch_discover_tests(tm_core_tests)
-catch_discover_tests(tm_dbg_tests)
+# Listed when ctest starts, not right after linking: on Windows the Qt DLLs are still being copied next to
+# the programs then, and a test program that starts meanwhile cannot open them.
+catch_discover_tests(tm_core_tests DISCOVERY_MODE PRE_TEST)
+catch_discover_tests(tm_dbg_tests DISCOVERY_MODE PRE_TEST)
