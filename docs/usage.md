@@ -22,7 +22,17 @@ If a console is still connected when you close the window, it asks whether to ke
 
 The GUI drives one session per target, so several consoles can be connected at once and the panels follow whichever is selected. Output from the others is buffered and replayed when you switch back.
 
-The debugger, `opentm_dbg`, goes through the same server. Tools > Select Target has the targets stored in the target manager and the consoles that are open on the server; "Other Address..." is for one that is neither. Choosing one only selects it, Attach connects. The window title shows it, and the next start has it selected again. `--target` attaches right away, and so does the only console that is open on the server. Targets are added and edited in the target manager only. The debugger also uses its console font. Closing the debugger asks about a connected console in the same way as the target manager, unless that or another program is using it as well.
+The debugger, `opentm_dbg`, goes through the same server. Tools > Select Target has the targets stored in the target manager and the consoles that are open on the server; "Other Address..." is for one that is neither. Choosing one only selects it, Attach connects. The window title shows it, and the next start has it selected again. `--target` attaches right away, with the name of a stored target or an address, and so does the only console that is open on the server. Targets are added and edited in the target manager only. The debugger also uses its console font. Closing the debugger asks about a connected console in the same way as the target manager, unless that or another program is using it as well.
+
+The debugger can load a program or pick a running one from the command line:
+
+```sh
+opentm_dbg --list-targets
+opentm_dbg --target PS3Dev --load build/game.self --reset -- arg1 "arg 2"
+opentm_dbg --target PS3Dev --process game
+```
+
+`--load` waits until the console is ready and stops at `main()`, or at the first instruction with `--stop-at-entry`. It asks before it ends a running program. `/app_home` is the folder of the program, unless `--serve` names another one it is in. `--reset` restarts the console first, in the way chosen at the Reset button. `--process` takes a file name, with or without the extension, or a process id, and waits for the program if it is not running yet. Without `--target`, both use the only console open on the server, or the one selected last.
 
 The Console of the target manager and the TTY pane of the debugger are the same: "All" has everything, "Program" what a program prints (PPU, PPU (STDERR) and SPU), and any other stream gets a tab as soon as something arrives on it. The stdout of a PSL1GHT program arrives as PPU (STDERR), its stderr as SPU.
 

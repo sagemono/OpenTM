@@ -56,6 +56,7 @@ namespace opentm::tm_ui {
 
 static constexpr int restart_limit_ms = 125000;
 static constexpr int server_reply_ms  = 3000;
+static constexpr int look_again_ms    = 1000;
 static constexpr int no_answer_ms     = 8000;   // a console that is there answers within a second
 
 namespace {
@@ -66,10 +67,7 @@ bool same_address(const target_record& a, const target_record& b) {
 
 QList<target_record> stored_targets() {
     auto settings = app_settings();
-    auto all = read_targets(settings);
-    // a core dump is a file, there is nothing to attach to
-    all.removeIf([](const target_record& r) { return r.host.isEmpty() || r.type == opentm::tm_core::target_type::core_dump; });
-    return all;
+    return attachable_targets(settings);
 }
 
 // -1 if there is none; two stored targets can have the same address
@@ -100,16 +98,23 @@ window_layout layout_in_settings(int version = 5) {
 
 } // namespace
 
-debugger_window::debugger_window(const session_backend& backend, const target_record& target, QWidget* parent) : QMainWindow(parent), backend_(backend), target_(target)
+debugger_window::debugger_window(const session_backend& backend, const target_record& target, const startup_request& startup, QWidget* parent) : QMainWindow(parent), backend_(backend), target_(target), startup_(startup)
 {
     const bool named = !target_.host.isEmpty();   // on the command line
     choose_first_target();
     build_ui();
+    // the console does not tell about the start of a program that is loaded without debugging
+    if (startup_.attach_to) {
+        look_again_ = new QTimer(this);
+        connect(look_again_, &QTimer::timeout, this, [this] { if (is_waiting()) session_->refresh_process_list(); });
+        look_again_->start(look_again_ms);
+    }
     if (backend_.k != session_backend::kind::in_process) {
         attach_at_start(named);
-    } else if (named) {
+    } else if (named || (!startup_.is_empty() && !target_.host.isEmpty())) {
         attach();
     }
+    if (!startup_.is_empty() && !session_ && !asking_server_) set_state(tr("choose a console with Tools > Select Target, then attach"));
 }
 
 debugger_window::~debugger_window() = default;
@@ -495,7 +500,8 @@ void debugger_window::attach_at_start(bool named) {
         }
         show_target();
         fill_target_menu();
-        if (named || only_one) open_session();
+        if (named || only_one || (!startup_.is_empty() && !target_.host.isEmpty())) open_session();
+        else if (!startup_.is_empty()) set_state(tr("choose a console with Tools > Select Target, then attach"));
     });
 }
 
@@ -512,6 +518,7 @@ void debugger_window::drop_session() {
     ready_ = false;
     asked_for_processes_ = false;
     pid_ = 0;
+    other_pid_ = 0;
     detach_ = detach_step::none;
     pending_load_.reset();
     restarting_ = false;
@@ -649,6 +656,7 @@ void debugger_window::begin_detach(bool disconnect_console) {
     detach_ = detach_step::releasing;
     detach_disconnects_ = disconnect_console;
     pending_load_.reset();
+    startup_ = {};
     refresh_buttons();
     set_state(tr("detaching..."));
     if (!ready_ || pid_ == 0) {   // nothing to let go of
@@ -704,20 +712,10 @@ void debugger_window::load_program() {
         return;
     }
     if (r.path.isEmpty()) return;
-    if (r.reset_target && reset_mode_ == target_record::reset_release_mode) {
-        append_log(tr("!! not loaded: the console has no debug agent in Release Mode. Choose another mode at the reset button."));
-        set_state(tr("not loaded, Release Mode cannot debug"));
-        return;
-    }
-    if (!r.is_device_path && !QFileInfo(r.path).isFile()) {
-        append_log(tr("!! there is no file '%1'").arg(r.path));
-        set_state(tr("not loaded, no such file"));
-        return;
-    }
 
     program_to_load p;
     p.path       = r.path;
-    p.on_console = r.is_device_path;
+    p.host_file  = r.is_device_path ? QString() : r.path;
     p.serve_dir  = !r.file_serving_dir.isEmpty() ? r.file_serving_dir : r.is_device_path ? QString() : QFileInfo(r.path).absolutePath();
     p.run_to_main = r.run_to_main;
     p.options    = target_.load;
@@ -731,40 +729,81 @@ void debugger_window::load_program() {
     p.options.disable_ppu_debug   = false;
     p.options.disable_spu_debug   = r.disable_spu_debug;
 
-    if (pid_ == 0) {
+    request_load(p);
+}
+
+void debugger_window::load_from_command_line() {
+    if (!startup_.load || !session_ || !ready_ || detach_ != detach_step::none || pending_load_) return;
+    const auto wanted = *std::exchange(startup_.load, std::nullopt);
+    program_to_load p;
+    p.path        = wanted.path;
+    p.host_file   = wanted.host_file;
+    p.serve_dir   = wanted.serve_dir;
+    p.run_to_main = !wanted.stop_at_entry;
+    p.options     = target_.load;
+    p.options.arguments           = wanted.arguments;
+    p.options.reset_target        = wanted.reset;
+    p.options.reset_kind          = reset_kind_;
+    p.options.reset_mode          = reset_mode_;
+    p.options.enable_debug_module = true;
+    p.options.disable_ppu_debug   = false;
+    request_load(p);
+}
+
+QString debugger_window::running_name() const {
+    const auto& path = pid_ != 0 ? self_path_ : other_path_;
+    return path.isEmpty() ? tr("process 0x%1").arg(running_pid(), 0, 16) : path;
+}
+
+void debugger_window::request_load(const program_to_load& p) {
+    const QPointer<session_api> before = session_;
+    const auto still_there = [&] { return before && before == session_ && ready_ && detach_ == detach_step::none; };
+
+    if (p.options.reset_target && reset_mode_ == target_record::reset_release_mode) {
+        append_log(tr("!! not loaded: the console has no debug agent in Release Mode. Choose another mode at the reset button."));
+        set_state(tr("not loaded, Release Mode cannot debug"));
+        return;
+    }
+    if (!p.host_file.isEmpty() && !QFileInfo(p.host_file).isFile()) {
+        append_log(tr("!! there is no file '%1'").arg(p.host_file));
+        set_state(tr("not loaded, no such file"));
+        return;
+    }
+    if (running_pid() == 0) {
         start_load(p);
         return;
     }
 
-    const auto running = self_path_.isEmpty() ? tr("process 0x%1").arg(pid_, 0, 16) : self_path_;
-    const auto answer = QMessageBox::question(this, tr("Load"), tr("%1 is still running. The console runs one program at a time.\n\nEnd it and load the new one?").arg(running),
+    const auto answer = QMessageBox::question(this, tr("Load"), tr("%1 is still running. The console runs one program at a time.\n\nEnd it and load the new one?").arg(running_name()),
                                               QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
     if (answer != QMessageBox::Yes || !still_there()) return;
-    if (pid_ == 0) {   // ended by itself meanwhile
+    if (running_pid() == 0) {   // ended by itself meanwhile
         start_load(p);
         return;
     }
-    const auto pid = pid_;
+    const auto pid = running_pid();
     pending_load_ = p;
     refresh_buttons();
     set_state(tr("ending process 0x%1...").arg(pid, 0, 16));
     session_->terminate_process(pid);
     QTimer::singleShot(10000, session_, [this, pid] {
-        if (!pending_load_ || pid_ != pid) return;
+        if (!pending_load_ || running_pid() != pid) return;
         pending_load_.reset();
         refresh_buttons();
         append_log(tr("!! process 0x%1 did not end, nothing loaded").arg(pid, 0, 16));
-        set_state(tr("attached to pid 0x%1").arg(pid, 0, 16));
+        set_state(pid_ != 0 ? tr("attached to pid 0x%1").arg(pid, 0, 16) : tr("not loaded"));
     });
 }
 
 void debugger_window::start_load(const program_to_load& p) {
+    startup_ = {};   // what starts now is the program to debug
+    other_pid_ = 0;
     if (!p.serve_dir.isEmpty()) {
         target_.file_server_dir = p.serve_dir;
         session_->set_file_serving_dir(p.serve_dir);
     }
     panel_->clear_symbols();   // those of the last program would name the wrong things
-    if (!p.on_console) load_symbols_beside(p.path);
+    if (!p.host_file.isEmpty()) load_symbols_beside(p.host_file);
     panel_->set_run_to_main(p.run_to_main);
     const auto name = QFileInfo(p.path).fileName();
     set_state(p.options.reset_target ? tr("restarting the console, then loading %1...").arg(name) : tr("loading %1...").arg(name));
@@ -840,10 +879,9 @@ QString debugger_window::reset_choice_text() const {
 
 void debugger_window::reset_console() {
     if (!session_ || !ready_ || detach_ != detach_step::none || pending_load_) return;
-    if (pid_ != 0) {
+    if (running_pid() != 0) {
         const QPointer<session_api> before = session_;
-        const auto running = self_path_.isEmpty() ? tr("process 0x%1").arg(pid_, 0, 16) : self_path_;
-        const auto answer = QMessageBox::question(this, tr("Reset"), tr("%1 is still running. A reset ends it.\n\nRestart the console?").arg(running), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
+        const auto answer = QMessageBox::question(this, tr("Reset"), tr("%1 is still running. A reset ends it.\n\nRestart the console?").arg(running_name()), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes);
         if (answer != QMessageBox::Yes || !before || before != session_ || !ready_ || detach_ != detach_step::none) return;
     }
     append_log(tr("-- %1, %2").arg(reset_kind_name(reset_kind_), reset_mode_name(reset_mode_)));
@@ -874,7 +912,10 @@ void debugger_window::wire_session() {
 
     d->set_supported(s->supports_debugger(), tr("this session cannot reach a debug agent"));
 
-    connect(s, &session_api::log_message, this, &debugger_window::append_log);
+    connect(s, &session_api::log_message, this, [this](const QString& line) {
+        if (is_waiting() && line.contains(QLatin1String("KE:"))) return;   // the list that is asked for again and again
+        append_log(line);
+    });
     server_warning_->hide();
     connect(s, &session_api::server_build_differs, this, [this](const QString& server, const QString& own) {
         server_warning_->setText(tr("Session server is another build - quit the OpenTM tray and start again"));
@@ -938,17 +979,20 @@ void debugger_window::wire_session() {
                     return;
                 }
                 if (detach_ == detach_step::disconnecting) return;
+                const auto other_before = std::exchange(other_pid_, 0);
                 if (processes.isEmpty()) {
                     if (pid_ != 0) {
                         append_log(tr("-- process 0x%1 has ended").arg(pid_, 0, 16));
                         pid_ = 0;
                         d->on_session_invalidated();
                     }
-                    set_state(tr("attached, no process running"));
+                    set_state(startup_.attach_to ? tr("waiting for %1 to start").arg(startup_.attach_to->text()) : tr("attached, no process running"));
                     if (pending_load_) {
                         const auto next = *std::exchange(pending_load_, std::nullopt);
                         refresh_buttons();
                         start_load(next);
+                    } else {
+                        load_from_command_line();
                     }
                     return;
                 }
@@ -956,15 +1000,33 @@ void debugger_window::wire_session() {
                 for (const auto& p : processes) {
                     if (p.pid == pid_) return;
                 }
-                const auto pid = processes.front().pid;
+                auto chosen = processes.cbegin();
+                if (startup_.attach_to) {
+                    chosen = std::find_if(processes.cbegin(), processes.cend(), [this](const auto& p) { return startup_.attach_to->fits(p.pid, QString::fromStdString(p.info.self_path)); });
+                    if (chosen == processes.cend()) {
+                        if (pid_ != 0) {
+                            append_log(tr("-- process 0x%1 has ended").arg(pid_, 0, 16));
+                            pid_ = 0;
+                            d->on_session_invalidated();
+                        }
+                        other_pid_  = processes.front().pid;
+                        other_path_ = QString::fromStdString(processes.front().info.self_path);
+                        if (other_pid_ != other_before) append_log(tr("-- waiting for %1, now %2 is running").arg(startup_.attach_to->text(), running_name()));
+                        set_state(tr("waiting for %1 to start").arg(startup_.attach_to->text()));
+                        return;
+                    }
+                }
+                const auto pid = chosen->pid;
                 pid_ = pid;
                 s->debug_set_process(pid);
                 s->refresh_threads(pid);
-                d->on_process_ready(pid, processes.front().info);
-                self_path_ = QString::fromStdString(processes.front().info.self_path);
+                d->on_process_ready(pid, chosen->info);
+                self_path_ = QString::fromStdString(chosen->info.self_path);
                 try_symbols_for(self_path_);
                 d->setEnabled(true);
                 set_state(tr("attached to pid 0x%1").arg(pid, 0, 16));
+                // it asks about the running program, which must not happen inside this handler
+                if (startup_.load) QTimer::singleShot(0, s, [this] { load_from_command_line(); });
             });
 
     connect(s, &session_api::session_ready, this, [this](std::uint16_t, std::uint16_t) {
@@ -984,6 +1046,7 @@ void debugger_window::wire_session() {
         ready_ = false;
         asked_for_processes_ = false;
         pid_ = 0;
+        other_pid_ = 0;
         pending_load_.reset();
         // on a DECR the link can stay up while the console restarts for a load
         if (!restarting_) panel_->set_run_to_main(false);
@@ -1014,6 +1077,7 @@ void debugger_window::wire_session() {
         ready_ = false;
         asked_for_processes_ = false;
         pid_ = 0;
+        other_pid_ = 0;
         pending_load_.reset();
         panel_->on_session_invalidated();
         refresh_buttons();

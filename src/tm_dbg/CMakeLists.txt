@@ -1,5 +1,8 @@
 qt_add_executable(opentm_dbg
     main.cpp
+    command_line.cpp
+    command_line.h
+    startup_request.h
     debugger_window.cpp
     debugger_window.h
     debugger_panel.cpp

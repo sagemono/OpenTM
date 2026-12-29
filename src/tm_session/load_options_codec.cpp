@@ -1,5 +1,7 @@
 #include "load_options_codec.h"
 
+#include <QJsonArray>
+
 namespace opentm::tm_ui {
 
 namespace {
@@ -71,6 +73,7 @@ QJsonObject load_options_to_json(const load_options& o) {
     for (const auto& f : kBools)   j[QLatin1String(f.name)] = o.*f.ptr;
     for (const auto& f : kStrings) j[QLatin1String(f.name)] = o.*f.ptr;
     for (const auto& f : kInts)    j[QLatin1String(f.name)] = o.*f.ptr;
+    j["arguments"] = QJsonArray::fromStringList(o.arguments);
 
     for (const auto& f : kU32) {
         j[QLatin1String(f.name)] = QString::number(o.*f.ptr);
@@ -97,6 +100,7 @@ load_options load_options_from_json(const QJsonObject& j) {
         const auto v = j.value(QLatin1String(f.name));
         if (!v.isUndefined()) o.*f.ptr = v.toString();
     }
+    for (const auto& v : j.value(QLatin1String("arguments")).toArray()) o.arguments << v.toString();
     for (const auto& f : kInts) o.*f.ptr = j.value(QLatin1String(f.name)).toInt(o.*f.ptr);
     for (const auto& f : kU32) {
         o.*f.ptr = static_cast<std::uint32_t>(num(f.name, o.*f.ptr));
@@ -111,7 +115,8 @@ bool operator==(const load_options& a, const load_options& b) {
     for (const auto& f : kStrings) if (a.*f.ptr != b.*f.ptr) return false;
     for (const auto& f : kInts)    if (a.*f.ptr != b.*f.ptr) return false;
     for (const auto& f : kU32)     if (a.*f.ptr != b.*f.ptr) return false;
-    return a.game_attribute     == b.game_attribute
+    return a.arguments          == b.arguments
+        && a.game_attribute     == b.game_attribute
         && a.core_dump_location == b.core_dump_location;
 }
 

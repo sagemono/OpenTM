@@ -188,6 +188,12 @@ QList<target_record> read_targets(QSettings& s, bool* without_id) {
     return out;
 }
 
+QList<target_record> attachable_targets(QSettings& s) {
+    auto all = read_targets(s);
+    all.removeIf([](const target_record& r) { return r.host.isEmpty() || r.type == opentm::tm_core::target_type::core_dump; });
+    return all;
+}
+
 void write_targets(QSettings& s, const QList<target_record>& records) {
     s.beginWriteArray("targets");
     int i = 0;

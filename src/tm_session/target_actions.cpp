@@ -318,7 +318,9 @@ void target_actions::send_load_executable(const QString& file, const load_option
     if (opts.wait_for_bdvd)       debug_flags |= 0x00002000u;
 
     QList<QByteArray> argv;
-    if (!opts.cmdline.isEmpty()) {
+    if (!opts.arguments.isEmpty()) {
+        for (const auto& a : opts.arguments) argv.push_back(a.toUtf8());
+    } else if (!opts.cmdline.isEmpty()) {
         // Plain whitespace split.
         const auto pieces = opts.cmdline.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
         argv.reserve(pieces.size());

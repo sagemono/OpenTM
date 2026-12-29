@@ -29,6 +29,8 @@ add_library(tm_session STATIC
     server_usage.h
     target_record.h
     app_settings.h
+    find_target.cpp
+    find_target.h
     stored_targets.cpp
     stored_targets.h
     target_address.h

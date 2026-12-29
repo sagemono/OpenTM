@@ -17,11 +17,13 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPlainTextEdit>
@@ -30,6 +32,7 @@
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QTimer>
 #include <QTreeWidget>
@@ -120,11 +123,16 @@ struct fake_server {
     bool               ready   = false;   // the console is there
     int                clients = 3;       // the tray, the debugger and the question
     QStringList        methods;
+    QJsonArray         processes{QJsonObject{{"pid", "0x1000500"}, {"path", "/app_home/a.self"}}};
+    QList<QJsonObject> loaded;
+    QList<QTcpSocket*> clients_connected;
 
     fake_server() {
         REQUIRE(tcp.listen(QHostAddress::LocalHost));
         QObject::connect(&tcp, &QTcpServer::newConnection, &tcp, [this] {
             while (auto* c = tcp.nextPendingConnection()) {
+                clients_connected << c;
+                QObject::connect(c, &QTcpSocket::disconnected, &tcp, [this, c] { clients_connected.removeAll(c); });
                 QObject::connect(c, &QTcpSocket::readyRead, c, [this, c] {
                     while (c->canReadLine()) take(c, QJsonDocument::fromJson(c->readLine()).object());
                 });
@@ -146,6 +154,8 @@ struct fake_server {
         } else if (method == "target.open") {
             opened << p;
             result = {{"target", p.value("id")}};
+        } else if (method == "process.load") {
+            loaded << p;
         } else if (method == "target.connect") {
             connecting = true;
             result = {{"state", static_cast<int>(state::tcp_connecting)}};
@@ -158,11 +168,17 @@ struct fake_server {
             event(c, "session_ready", {});
         }
         if (method == "target.disconnect") event(c, "conn_state", {{"state", static_cast<int>(state::disconnected)}});
-        if (method == "process.list") event(c, "processes", {{"processes", QJsonArray{QJsonObject{{"pid", "0x1000500"}, {"path", "/app_home/a.self"}}}}});
+        if (method == "process.terminate") processes = {};
+        if (method == "process.list" || method == "process.terminate") event(c, "processes", {{"processes", processes}});
     }
 
     void event(QTcpSocket* c, const char* name, const QJsonObject& params) {
         c->write(QJsonDocument(QJsonObject{{"event", name}, {"target", "a"}, {"params", params}}).toJson(QJsonDocument::Compact) + "\n");
+    }
+
+    void now_running(const QJsonArray& now) {
+        processes = now;
+        for (auto* c : clients_connected) event(c, "processes", {{"processes", processes}});
     }
 
     session_backend backend() const {
@@ -643,4 +659,147 @@ TEST_CASE("the debugger opens with the size it was closed with", "[debugger_wind
     }
     QSettings().remove(QStringLiteral("debugger/geometry"));
     QSettings().remove(QStringLiteral("debugger/panes"));
+}
+
+namespace {
+
+bool says(const debugger_window& w, const char* text) {
+    for (auto* l : w.findChildren<QLabel*>()) {
+        if (l->text().contains(QLatin1String(text))) return true;
+    }
+    return false;
+}
+
+// presses a button in the next question
+struct answer {
+    QTimer  timer;
+    int     asked = 0;
+    QString text;
+    explicit answer(QMessageBox::StandardButton b) {
+        QObject::connect(&timer, &QTimer::timeout, [this, b] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!box) return;
+            ++asked;
+            text = box->text();
+            box->button(b)->click();
+        });
+        timer.start(10);
+    }
+};
+
+} // namespace
+
+TEST_CASE("a program from the command line is loaded once the console is ready", "[debugger_window]") {
+    ensure_app();
+    const stored targets({console("a", "PS3Dev", "127.0.0.5")});
+    const QTemporaryDir dir;
+    const auto file = dir.filePath("game.self");
+    { QFile f(file); REQUIRE(f.open(QIODevice::WriteOnly)); }
+    startup_request wanted;
+    wanted.load.emplace();
+    wanted.load->path = wanted.load->host_file = file;
+    wanted.load->serve_dir = dir.path();
+    wanted.load->arguments = {"two words", "x"};
+
+    fake_server server;
+    server.ready = true;
+
+    SECTION("nothing is running") {
+        server.processes = {};
+        debugger_window w(server.backend(), console("a", "PS3Dev", "127.0.0.5"), wanted);
+        REQUIRE(wait_for([&] { return !server.loaded.isEmpty(); }));
+        CHECK(server.loaded.front().value("path").toString() == file);
+        const auto o = server.loaded.front().value("options").toObject();
+        CHECK(o.value("arguments").toArray() == QJsonArray{"two words", "x"});
+        CHECK(o.value("enable_debug_module").toBool());
+        CHECK_FALSE(o.value("reset_target").toBool());
+        server.now_running({});   // the list comes again
+        wait_for([] { return false; }, 100);
+        CHECK(server.loaded.size() == 1);
+    }
+    SECTION("a running program is ended if the user agrees") {
+        answer yes(QMessageBox::Yes);
+        debugger_window w(server.backend(), console("a", "PS3Dev", "127.0.0.5"), wanted);
+        REQUIRE(wait_for([&] { return !server.loaded.isEmpty(); }));
+        CHECK(yes.asked == 1);
+        CHECK(yes.text.contains("/app_home/a.self is still running"));
+        CHECK(server.methods.indexOf("process.terminate") < server.methods.indexOf("process.load"));
+    }
+    SECTION("and left alone otherwise") {
+        answer no(QMessageBox::Cancel);
+        debugger_window w(server.backend(), console("a", "PS3Dev", "127.0.0.5"), wanted);
+        REQUIRE(wait_for([&] { return no.asked > 0; }));
+        wait_for([] { return false; }, 100);
+        CHECK(no.asked == 1);
+        CHECK(server.loaded.isEmpty());
+        CHECK_FALSE(server.methods.contains("process.terminate"));
+        CHECK(says(w, "attached to pid 0x1000500"));
+    }
+    SECTION("no target: the one selected last") {
+        server.processes = {};
+        { debugger_window w(server.backend(), {}); REQUIRE(wait_for([&] { return target_menu(w)->menuAction()->isEnabled(); })); REQUIRE(choose(w, "PS3Dev  (127.0.0.5:9, DEX)")); }
+        CHECK(server.opened.isEmpty());
+        debugger_window w(server.backend(), {}, wanted);
+        CHECK(wait_for([&] { return server.loaded.size() == 1; }));
+    }
+    SECTION("no target at all: it waits for one") {
+        server.processes = {};
+        debugger_window w(server.backend(), {}, wanted);
+        CHECK(wait_for([&] { return says(w, "choose a console"); }));
+        CHECK(server.opened.isEmpty());
+        REQUIRE(choose(w, "PS3Dev  (127.0.0.5:9, DEX)"));
+        button(w, "Attach")->click();
+        CHECK(wait_for([&] { return server.loaded.size() == 1; }));
+    }
+    SECTION("with a reset") {
+        server.processes = {};
+        wanted.load->reset = true;
+        debugger_window w(server.backend(), console("a", "PS3Dev", "127.0.0.5"), wanted);
+        REQUIRE(wait_for([&] { return !server.loaded.isEmpty(); }));
+        const auto o = server.loaded.front().value("options").toObject();
+        CHECK(o.value("reset_target").toBool());
+        CHECK(o.value("reset_kind").toInt() == target_record::reset_full_soft);
+        CHECK(says(w, "restarting the console"));
+    }
+}
+
+TEST_CASE("the program named on the command line is the one that is debugged", "[debugger_window]") {
+    ensure_app();
+    const stored targets({console("a", "PS3Dev", "127.0.0.5")});
+    startup_request wanted;
+    wanted.attach_to.emplace();
+    wanted.attach_to->name = "game";
+    fake_server server;
+    server.ready = true;
+    const QJsonObject other{{"pid", "0x1000500"}, {"path", "/app_home/a.self"}};
+    const QJsonObject game{{"pid", "0x1000600"}, {"path", "/app_home/game.self"}};
+    debugger_window w(server.backend(), console("a", "PS3Dev", "127.0.0.5"), wanted);
+
+    REQUIRE(wait_for([&] { return says(w, "waiting for game to start"); }));   // a.self is not touched
+    CHECK_FALSE(server.methods.contains("thread.list"));
+    CHECK(server.methods.filter("debug.").isEmpty());
+
+    SECTION("it starts later") {
+        server.now_running({});
+        wait_for([] { return false; }, 50);
+        CHECK(says(w, "waiting for game"));
+        server.now_running({other, game});
+        CHECK(wait_for([&] { return says(w, "attached to pid 0x1000600"); }));
+        server.now_running({other});   // and ended
+        CHECK(wait_for([&] { return says(w, "waiting for game"); }));
+    }
+    SECTION("it starts, and the console does not tell") {
+        server.processes = {game};
+        CHECK(wait_for([&] { return says(w, "attached to pid 0x1000600"); }));
+        const auto lists = server.methods.count("process.list");
+        wait_for([] { return false; }, 1300);
+        CHECK(server.methods.count("process.list") == lists);   // and it stops asking
+    }
+    SECTION("a reset asks about the program that runs meanwhile") {
+        answer no(QMessageBox::Cancel);
+        button(w, "Reset")->click();
+        CHECK(no.asked == 1);
+        CHECK(no.text.contains("/app_home/a.self is still running"));
+        CHECK_FALSE(server.methods.contains("target.reset"));
+    }
 }

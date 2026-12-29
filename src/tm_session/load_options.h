@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 #include <cstdint>
 
@@ -8,7 +9,8 @@ namespace opentm::tm_ui {
 
 struct load_options {
     
-    QString cmdline;
+    QString cmdline;       // split at spaces
+    QStringList arguments; // used instead of cmdline if there are any
     QString home_dir;
     bool reset_target        = false;
     int  reset_kind          = -1;      // target_record::reset_kind_t and reset_mode_t, -1 = as set for the target

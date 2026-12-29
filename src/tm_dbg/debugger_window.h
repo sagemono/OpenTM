@@ -1,5 +1,7 @@
 #pragma once
 
+#include "startup_request.h"
+
 #include <tm_session/load_options.h>
 #include <tm_session/session_api.h>
 #include <tm_session/session_factory.h>
@@ -20,6 +22,7 @@ class QLabel;
 class QDockWidget;
 class QMenu;
 class QPlainTextEdit;
+class QTimer;
 class QToolBar;
 class QToolButton;
 
@@ -30,7 +33,7 @@ class debugger_panel;
 class debugger_window : public QMainWindow {
     Q_OBJECT
 public:
-    explicit debugger_window(const session_backend& backend, const target_record& target, QWidget* parent = nullptr);
+    explicit debugger_window(const session_backend& backend, const target_record& target, const startup_request& startup = {}, QWidget* parent = nullptr);
     ~debugger_window() override;
 
     void attach();
@@ -46,8 +49,8 @@ public:
 private:
     struct program_to_load {
         QString      path;
+        QString      host_file;   // for the symbols, empty if it is on the console
         QString      serve_dir;   // empty = leave as it is
-        bool         on_console = false;
         bool         run_to_main = false;
         load_options options;
     };
@@ -77,7 +80,12 @@ private:
     void begin_detach(bool disconnect_console);
     void finish_release();
     void finish_detach();
+    void request_load(const program_to_load& program);   // asks before it ends a running program
     void start_load(const program_to_load& program);
+    void load_from_command_line();
+    bool is_waiting() const { return startup_.attach_to && pid_ == 0 && ready_ && detach_ == detach_step::none; }
+    std::uint32_t running_pid() const { return pid_ != 0 ? pid_ : other_pid_; }
+    QString running_name() const;
     void expect_restart(const QString& program);
     void build_reset_button(QToolBar* bar);
     QString reset_choice_text() const;
@@ -96,6 +104,10 @@ private:
     bool             ready_        = false;
     bool             asked_for_processes_ = false;
     std::uint32_t    pid_          = 0;
+    startup_request  startup_;             // what is left to do from the command line
+    std::uint32_t    other_pid_    = 0;    // what runs while we wait for the program in startup_
+    QString          other_path_;
+    QTimer*          look_again_   = nullptr;
     detach_step      detach_       = detach_step::none;
     bool             detach_disconnects_ = true;
     bool             closing_         = false;   // asking whether to

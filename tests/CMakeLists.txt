@@ -36,6 +36,9 @@ add_executable(tm_core_tests
     ${CMAKE_SOURCE_DIR}/src/tm_app/target_properties_xml.cpp
     test_target_properties_xml.cpp
     test_stored_targets.cpp
+    test_find_target.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_dbg/command_line.cpp
+    test_command_line.cpp
 )
 
 set_target_properties(tm_core_tests PROPERTIES AUTOMOC ON)

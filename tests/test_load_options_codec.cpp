@@ -11,6 +11,7 @@ namespace {
 load_options fully_populated() {
     load_options o;
     o.cmdline                  = QStringLiteral("--verbose --level 3");
+    o.arguments                = {QStringLiteral("two words"), QStringLiteral("x")};
     o.home_dir                 = QStringLiteral("/dev_hdd0/game/TEST00000");
     o.reset_target             = true;
     o.reset_kind               = 2;
@@ -101,8 +102,9 @@ TEST_CASE("numeric fields accept both spellings", "[load_options]") {
 
 TEST_CASE("every marshalled field appears in the JSON", "[load_options]") {
     const auto j = load_options_to_json(fully_populated());
-    REQUIRE(j.size() == 44);
+    REQUIRE(j.size() == 45);
     REQUIRE(j.contains(QStringLiteral("stack_size")));
+    REQUIRE(j.contains(QStringLiteral("arguments")));
     REQUIRE(j.contains(QStringLiteral("core_dump_location")));
     REQUIRE(j.contains(QStringLiteral("bootable_msg_dir")));
 }
