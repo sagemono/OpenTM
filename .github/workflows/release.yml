@@ -30,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # with the tags, for the notes
 
       - uses: actions/download-artifact@v4
         with:
@@ -56,9 +58,15 @@ jobs:
             gh release upload "${GITHUB_REF_NAME}" dist/* --clobber
           else
             echo "creating release ${GITHUB_REF_NAME}"
+            # The changes since the version tag before this one. GitHub would
+            # choose by itself otherwise, and could take "dev".
+            since=()
+            if last="$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_REF_NAME}^" 2>/dev/null)"; then
+              since=(--notes-start-tag "$last")
+            fi
             gh release create "${GITHUB_REF_NAME}" \
               --title "OpenTM ${GITHUB_REF_NAME}" \
-              --generate-notes \
+              --generate-notes "${since[@]}" \
               dist/*
           fi
 

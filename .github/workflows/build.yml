@@ -1,20 +1,16 @@
 name: Build
-# Builds, tests and packages each pull request and each commit on main. The
-# packages are on the page of the run for 30 days; releases are made by
-# release.yml, for version tags.
+# Builds, tests and packages each pull request. The packages are on the page of
+# the run for 30 days. dev-build.yml does the same for main, and release.yml for
+# version tags.
 on:
   pull_request:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
 
-# A new push to a pull request replaces the build before it. On main each commit
-# keeps its own, to have a package of it.
+# A new push to a pull request replaces the build before it.
 concurrency:
-  group: build-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

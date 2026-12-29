@@ -66,7 +66,9 @@ No mainstream distro packages Catch2 3 yet - Fedora, Debian and Ubuntu all still
 
 ## Packages from GitHub
 
-Each pull request and each commit on `main` is built, tested and packaged for Linux, Windows and macOS. The packages are under "Artifacts" on the page of the run (Actions > Build), for 30 days, and need a GitHub login to download. The name says what is inside: `0.0.3+1a2b3c4` is that commit on `main`, `0.0.3+pr2.1a2b3c4` is that commit of pull request 2 merged into its target. A tag `v*` makes a release, with packages that stay.
+Each pull request and each commit on `main` is built, tested and packaged for Linux, Windows and macOS. The packages are under "Artifacts" on the page of the run (Actions > Build, or Actions > Development build for `main`), for 30 days, and need a GitHub login to download. The name says what is inside: `0.0.3+1a2b3c4` is that commit on `main`, `0.0.3+pr2.1a2b3c4` is that commit of pull request 2 merged into its target. A tag `v*` makes a release, with packages that stay.
+
+The newest packages of `main` are also in the [`dev` pre-release](../../../releases/tag/dev), without a login. Its files keep their names, and the page shows which commit each one is from.
 
 `packaging/deploy-linux.sh` and `packaging/deploy-macos.sh` make the same packages locally; `--test` runs the unit tests first.
 

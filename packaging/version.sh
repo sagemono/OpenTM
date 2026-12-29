@@ -13,7 +13,8 @@ if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     tag=""
     [[ "${GITHUB_REF_TYPE:-}" == "tag" ]] && tag="$GITHUB_REF_NAME"
 else
-    tag="$(git describe --tags --exact-match 2>/dev/null || true)"
+    # not "dev", which moves with main
+    tag="$(git describe --tags --exact-match --match 'v*' 2>/dev/null || true)"
 fi
 if [[ -n "$tag" ]]; then
     echo "${tag#v}"

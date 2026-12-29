@@ -1,0 +1,93 @@
+name: Development build
+# Builds, tests and packages each commit on main, and puts the packages into the
+# "dev" pre-release that the README links to. Each run also keeps its own for 30
+# days.
+#
+# Runs do not cancel each other, so there is a package of each commit.
+# publish-dev.sh takes care that an older one does not replace a newer one.
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/package-linux.yml
+    with:
+      retention-days: 30
+
+  windows:
+    uses: ./.github/workflows/package-windows.yml
+    with:
+      retention-days: 30
+
+  macos:
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      retention-days: 30
+
+  # One for each system, as macOS can wait for a runner for a long time. Two
+  # builds must not publish the same system at once: the older one could have
+  # looked before the newer one was there, and then replace it.
+  publish-linux:
+    needs: linux
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-dev-linux
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: opentm-linux-x86_64
+          path: packages
+      - name: Replace the published package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ./packaging/publish-dev.sh packages
+
+  publish-windows:
+    needs: windows
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-dev-windows
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: opentm-windows-x64
+          path: packages
+      - name: Replace the published package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ./packaging/publish-dev.sh packages
+
+  publish-macos:
+    needs: macos
+    runs-on: ubuntu-latest
+    concurrency:
+      group: publish-dev-macos
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: opentm-macos-universal
+          path: packages
+      - name: Replace the published package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ./packaging/publish-dev.sh packages
