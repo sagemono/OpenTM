@@ -1,0 +1,62 @@
+name: Website
+# Makes https://ps3dev.github.io/OpenTM/ out of README.md and docs/. A pull
+# request only builds it, which finds broken links; main also publishes it.
+#
+# Needs Settings > Pages > Source to be "GitHub Actions".
+on:
+  push:
+    branches:
+      - main
+    paths: &paths
+      - README.md
+      - docs/**
+      - assets/**
+      - mkdocs.yml
+      - tools/site/**
+      - .github/workflows/pages.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: tools/site/requirements.txt
+
+      - name: Build
+        run: |
+          pip install -r tools/site/requirements.txt
+          mkdocs build --strict
+
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Lets a deployment finish; of those that wait, only the newest is kept.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy

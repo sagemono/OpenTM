@@ -1,6 +1,6 @@
 # Reporting a problem
 
-Please open an [issue](../../issues) rather than reporting in a Discord chat. Chat scrolls away, issues do not, and most of these problems take more than one round trip to get to the bottom of, a thread that is still there next week is worth a lot.
+Please open an [issue](../../../issues) rather than reporting in a Discord chat. Chat scrolls away, issues do not, and most of these problems take more than one round trip to get to the bottom of, a thread that is still there next week is worth a lot.
 
 If you are not sure something is a bug, open an issue anyway. "This confused me" is useful.
 

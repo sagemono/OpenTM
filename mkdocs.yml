@@ -1,0 +1,62 @@
+# The website, https://ps3dev.github.io/OpenTM/. Its pages are README.md and the
+# files in docs/; tools/site/hooks.py makes them fit. To look at it locally:
+#
+#   pip install -r tools/site/requirements.txt
+#   mkdocs serve
+site_name: OpenTM
+site_description: An independent target manager for the PlayStation 3
+site_url: https://ps3dev.github.io/OpenTM/
+repo_url: https://github.com/ps3dev/OpenTM
+repo_name: ps3dev/OpenTM
+edit_uri: ""
+
+docs_dir: docs
+site_dir: build/site
+
+nav:
+  - Home: index.md
+  - Usage: usage.md
+  - Building: building.md
+  - Reporting a problem: reporting.md
+  - Internals: internals.md
+  - Server protocol: rpc-protocol.md
+
+theme:
+  name: material
+  # The system's fonts, so that a visit loads nothing from Google.
+  font: false
+  icon:
+    logo: material/console
+  features:
+    - content.code.copy
+    - navigation.footer
+    - navigation.top
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+hooks:
+  - tools/site/hooks.py
+
+markdown_extensions:
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+
+# With --strict, as in the workflow, these fail the build.
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
