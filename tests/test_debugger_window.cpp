@@ -603,3 +603,44 @@ TEST_CASE("the debugger says why nothing can be loaded", "[debugger_window]") {
     CHECK_FALSE(says());
     CHECK(wait_for(says, 10000));
 }
+
+TEST_CASE("the debugger opens with the size it was closed with", "[debugger_window]") {
+    ensure_app();
+    QSettings().remove(QStringLiteral("debugger/geometry"));
+    QSettings().remove(QStringLiteral("debugger/panes"));
+    const session_backend in_process;
+    const auto settle = [] { wait_for([] { return false; }, 100); };
+    const auto size_of = [](const QWidget& w) { return QStringLiteral("%1x%2").arg(w.width()).arg(w.height()).toStdString(); };
+    std::string size;
+    {
+        debugger_window w(in_process, {});
+        CHECK(size_of(w) == "1200x900");
+        w.show();
+        w.resize(700, 560);
+        settle();
+        size = size_of(w);   // not always 700x560: how small it gets depends on the font
+        REQUIRE(size != "1200x900");
+        CHECK(w.close());
+    }
+    {
+        debugger_window w(in_process, {});
+        w.show();
+        settle();
+        CHECK(size_of(w) == size);
+        CHECK_FALSE(w.isMaximized());
+        w.showMaximized();
+        settle();
+        CHECK(w.close());
+    }
+    {
+        debugger_window w(in_process, {});
+        w.show();
+        settle();
+        CHECK(w.isMaximized());
+        w.showNormal();   // the size from before is still known
+        settle();
+        CHECK(size_of(w) == size);
+    }
+    QSettings().remove(QStringLiteral("debugger/geometry"));
+    QSettings().remove(QStringLiteral("debugger/panes"));
+}

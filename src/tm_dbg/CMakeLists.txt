@@ -16,6 +16,8 @@ qt_add_executable(opentm_dbg
     ../tm_ui/app_prefs.h
     ../tm_ui/close_question.cpp
     ../tm_ui/close_question.h
+    ../tm_ui/window_layout.cpp
+    ../tm_ui/window_layout.h
     ../tm_ui/save_text.cpp
     ../tm_ui/save_text.h
     ../tm_ui/panels/console_panel.cpp

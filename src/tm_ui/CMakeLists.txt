@@ -20,6 +20,8 @@ qt_add_executable(opentm_app
     app_prefs.h
     close_question.cpp
     close_question.h
+    window_layout.cpp
+    window_layout.h
     icons.cpp
     icons.h
     save_text.cpp

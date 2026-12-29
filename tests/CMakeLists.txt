@@ -80,6 +80,8 @@ add_executable(tm_dbg_tests
     ${CMAKE_SOURCE_DIR}/src/tm_ui/app_prefs.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/close_question.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/close_question.h
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/window_layout.cpp
+    ${CMAKE_SOURCE_DIR}/src/tm_ui/window_layout.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.cpp
     ${CMAKE_SOURCE_DIR}/src/tm_ui/save_text.h
     ${CMAKE_SOURCE_DIR}/src/tm_ui/panels/console_panel.cpp

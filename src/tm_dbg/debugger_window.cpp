@@ -32,6 +32,7 @@
 #include <tm_session/reset_choice.h>
 #include <tm_session/rpc_client.h>
 #include <tm_session/server_usage.h>
+#include <tm_ui/window_layout.h>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -91,6 +92,10 @@ QString menu_text(const target_record& r) {
     const auto type    = r.type == opentm::tm_core::target_type::cfw_dex ? QStringLiteral("DEX") : QStringLiteral("DECR");
     auto text = shown_name(r) == address ? QStringLiteral("%1  (%2)").arg(address, type) : QStringLiteral("%1  (%2, %3)").arg(shown_name(r), address, type);
     return text.replace(QLatin1Char('&'), QLatin1String("&&"));
+}
+
+window_layout layout_in_settings(int version = 5) {
+    return {QStringLiteral("debugger/geometry"), QStringLiteral("debugger/panes"), version};
 }
 
 } // namespace
@@ -326,16 +331,13 @@ void debugger_window::reset_layout() {
 }
 
 void debugger_window::save_layout() {
-    QSettings s;
-    s.setValue(QStringLiteral("debugger/panes"), saveState(5));
+    layout_in_settings().save(*this);
 }
 
 void debugger_window::restore_layout() {
-    QSettings s;
-    const auto state = s.value(QStringLiteral("debugger/panes")).toByteArray();
-    if (state.isEmpty() || restoreState(state, 5)) return;
+    if (layout_in_settings().restore(*this)) return;
     // from before the TTY pane: keep that layout and put the pane beside the call stack
-    if (!restoreState(state, 4)) return;
+    if (!layout_in_settings(4).restore(*this)) return;
     auto* tty   = docks_.value(QStringLiteral("pane_tty"));
     auto* stack = docks_.value(QStringLiteral("pane_callstack"));
     if (!tty || !stack) return;

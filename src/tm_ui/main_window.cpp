@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "window_layout.h"
 #include <tm_session/reset_choice.h>
 #include <tm_session/remote_session.h>
 #include <tm_session/server_usage.h>
@@ -67,6 +68,22 @@
 
 namespace opentm::tm_ui {
 
+static window_layout layout_in_settings() {
+    return {QStringLiteral("targetmanager/geometry"), QStringLiteral("targetmanager/state")};
+}
+
+// up to 0.0.3 the layout had other names
+static void rename_old_layout_keys() {
+    QSettings s;
+    const auto rename = [&s](const QString& from, const QString& to) {
+        if (!s.contains(from)) return;
+        if (!s.contains(to)) s.setValue(to, s.value(from));
+        s.remove(from);
+    };
+    rename(QStringLiteral("mw_geometry"), layout_in_settings().geometry_key);
+    rename(QStringLiteral("mw_state"), layout_in_settings().panes_key);
+}
+
 main_window::main_window(const session_backend& backend, QWidget* parent) : QMainWindow(parent), backend_(backend)
 {
     switch (backend_.k) {
@@ -97,9 +114,8 @@ main_window::main_window(const session_backend& backend, QWidget* parent) : QMai
     statusBar()->showMessage(tr("Ready"));
     update_state_indicator(opentm::tm_core::tcp_connection::state::disconnected);
 
-    QSettings s;
-    if (s.contains("mw_geometry")) restoreGeometry(s.value("mw_geometry").toByteArray());
-    if (s.contains("mw_state"))    restoreState(s.value("mw_state").toByteArray());
+    rename_old_layout_keys();
+    layout_in_settings().restore(*this);
 
     if (!backend_.fallback_reason.isEmpty()) {
         log_wire(tr("!! could not start the session server: %1").arg(backend_.fallback_reason));
@@ -165,9 +181,7 @@ void main_window::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
-    QSettings s;
-    s.setValue("mw_geometry", saveGeometry());
-    s.setValue("mw_state", saveState());
+    layout_in_settings().save(*this);
     if (backend_.k == session_backend::kind::in_process) {
         for (auto* slot : slots_) slot->session->disconnect_from_target();
     }
